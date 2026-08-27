@@ -99,10 +99,14 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "archive":
         preset: PresetName = args.preset
         mode = ArchiveMode.VIDEO if preset == "video_720p" else ArchiveMode.AUDIO
-        config = _archive_config(preset, args.output, args.cookie_file, args.timeout, args.dry_run)
-        requests = [ArchiveRequest(url, mode, preset) for url in load_queue(args.queue_file)]
-        jsonl_path, markdown_path = _history_paths()
-        result = ArchiveService(YtDlpDownloader(), HistoryStore(jsonl_path, markdown_path)).run(requests, config)
+        try:
+            config = _archive_config(preset, args.output, args.cookie_file, args.timeout, args.dry_run)
+            requests = [ArchiveRequest(url, mode, preset) for url in load_queue(args.queue_file)]
+            jsonl_path, markdown_path = _history_paths()
+            result = ArchiveService(YtDlpDownloader(), HistoryStore(jsonl_path, markdown_path)).run(requests, config)
+        except ValueError as error:
+            print(f"Error: {error}", file=sys.stderr)
+            return 2
         _print_archive_summary(result)
         return result.exit_code
     if args.command == "history":
