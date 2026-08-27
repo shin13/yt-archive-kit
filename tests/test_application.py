@@ -1,0 +1,84 @@
+# Path: tests/test_application.py
+# Brief: Verify sequential archive execution and history integration.
+
+from pathlib import Path
+
+from yt_archive_core.application import ArchiveService
+from yt_archive_core.config import ArchiveConfig
+from yt_archive_core.domain import ArchiveMode, ArchiveRequest, ArchiveStatus
+from yt_archive_core.history import HistoryStore
+from yt_archive_core.ports import ProcessResult, ProcessTimeoutError
+
+
+class FakeDownloader:
+    """Return configured results without starting yt-dlp."""
+
+    def __init__(self, outcomes: list[ProcessResult | Exception]) -> None:
+        """Store one outcome per download call."""
+        self._outcomes = iter(outcomes)
+        self.calls: list[str] = []
+
+    def download(self, request: ArchiveRequest, config: ArchiveConfig) -> ProcessResult:
+        """Record the URL and return or raise the next configured outcome."""
+        self.calls.append(request.url)
+        outcome = next(self._outcomes)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+
+def make_request(url: str = "https://example.com/video") -> ArchiveRequest:
+    """Build a valid video request."""
+    return ArchiveRequest(url, ArchiveMode.VIDEO, "video_720p")
+
+
+def make_config(tmp_path: Path, dry_run: bool = False) -> ArchiveConfig:
+    """Build a valid archive configuration."""
+    return ArchiveConfig(
+        preset="video_720p",
+        output_root=tmp_path / "output",
+        archive_file=tmp_path / "archive.txt",
+        dry_run=dry_run,
+    )
+
+
+def test_service_runs_sequentially_and_persists_each_result(tmp_path: Path):
+    """Each process result becomes an item result and history record."""
+    downloader = FakeDownloader([ProcessResult(0, "", ""), ProcessResult(1, "", "failed")])
+    store = HistoryStore(tmp_path / "history.jsonl", tmp_path / "history.md")
+    service = ArchiveService(downloader, store)
+
+    result = service.run([make_request(), make_request("https://example.com/other")], make_config(tmp_path))
+
+    assert [item.status for item in result.items] == [ArchiveStatus.SUCCEEDED, ArchiveStatus.FAILED]
+    assert result.status is ArchiveStatus.PARTIAL
+    assert result.exit_code == 1
+    assert downloader.calls == ["https://example.com/video", "https://example.com/other"]
+    assert len(store.read()) == 2
+    assert store.read()[1].error_code == "process_failed"
+
+
+def test_service_maps_timeout_to_terminal_result_and_history(tmp_path: Path):
+    """Timeouts are not reported as successful downloads."""
+    store = HistoryStore(tmp_path / "history.jsonl")
+    service = ArchiveService(FakeDownloader([ProcessTimeoutError("timed out")]), store)
+
+    result = service.run([make_request()], make_config(tmp_path))
+
+    assert result.items[0].status is ArchiveStatus.TIMED_OUT
+    assert result.items[0].error_code == "timeout"
+    assert store.read()[0].status == "timed_out"
+
+
+def test_service_dry_run_does_not_persist_history(tmp_path: Path):
+    """Dry-run does not invoke the downloader or create history."""
+    downloader = FakeDownloader([])
+    store = HistoryStore(tmp_path / "history.jsonl")
+    service = ArchiveService(downloader, store)
+
+    result = service.run([make_request()], make_config(tmp_path, dry_run=True))
+
+    assert result.items[0].status is ArchiveStatus.SKIPPED
+    assert result.items[0].message == "dry-run"
+    assert downloader.calls == []
+    assert store.read() == []

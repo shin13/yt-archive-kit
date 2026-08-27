@@ -9,6 +9,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
+from yt_archive_core.config import ArchiveConfig
+from yt_archive_core.domain import ArchiveRequest
+
 
 @dataclass(frozen=True, slots=True)
 class ProcessResult:
@@ -41,4 +44,12 @@ class ProcessRunnerPort(Protocol):
             FileNotFoundError: If the executable is unavailable.
             ProcessTimeoutError: If the process exceeds the timeout.
         """
+        ...
+
+
+class DownloaderPort(Protocol):
+    """Execute one validated archive request."""
+
+    def download(self, request: ArchiveRequest, config: ArchiveConfig) -> ProcessResult:
+        """Run a downloader for one request."""
         ...

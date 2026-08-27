@@ -1,0 +1,138 @@
+# Path: packages/yt_archive_core/src/yt_archive_core/application.py
+# Brief: Orchestrate sequential archive requests and persist terminal results.
+
+"""Application service for the first archive execution flow."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import cast
+from uuid import UUID, uuid4
+
+from yt_archive_core.config import ArchiveConfig
+from yt_archive_core.domain import ArchiveItemResult, ArchiveJobResult, ArchiveRequest, ArchiveStatus, utc_now
+from yt_archive_core.history import HistoryRecord, HistoryStore, TerminalStatus
+from yt_archive_core.ports import DownloaderPort, ProcessResult, ProcessTimeoutError
+
+
+class ArchiveService:
+    """Run archive requests sequentially and persist their terminal outcomes."""
+
+    def __init__(self, downloader: DownloaderPort, history_store: HistoryStore) -> None:
+        """Initialize the archive application service.
+
+        Args:
+            downloader: Adapter that executes one archive request.
+            history_store: Store for terminal item attempts.
+        """
+        self._downloader = downloader
+        self._history_store = history_store
+
+    def run(self, requests: list[ArchiveRequest], config: ArchiveConfig, job_id: UUID | None = None) -> ArchiveJobResult:
+        """Run requests in order and persist each terminal item result.
+
+        Args:
+            requests: Ordered archive requests.
+            config: Validated runtime configuration.
+            job_id: Optional identifier for an existing job.
+
+        Returns:
+            Aggregated job result in request order.
+        """
+        resolved_job_id = job_id or uuid4()
+        if config.dry_run:
+            return ArchiveJobResult(
+                job_id=resolved_job_id,
+                items=tuple(self._dry_run_result(request) for request in requests),
+            )
+        results: list[ArchiveItemResult] = []
+        for request in requests:
+            result = self._run_one(request, config)
+            results.append(result)
+            self._history_store.append(self._to_history_record(result, resolved_job_id))
+        return ArchiveJobResult(job_id=resolved_job_id, items=tuple(results))
+
+    @staticmethod
+    def _dry_run_result(request: ArchiveRequest) -> ArchiveItemResult:
+        """Create a preview result without invoking external tools."""
+        now = utc_now()
+        return ArchiveItemResult(
+            url=request.url,
+            mode=request.mode,
+            preset=request.preset,
+            status=ArchiveStatus.SKIPPED,
+            message="dry-run",
+            started_at=now,
+            finished_at=now,
+        )
+
+    def _run_one(self, request: ArchiveRequest, config: ArchiveConfig) -> ArchiveItemResult:
+        """Execute one request and normalize expected adapter failures."""
+        started_at = utc_now()
+        try:
+            process_result = self._downloader.download(request, config)
+            result = self._result_from_process(request, process_result, started_at)
+        except ProcessTimeoutError as error:
+            result = ArchiveItemResult(
+                url=request.url,
+                mode=request.mode,
+                preset=request.preset,
+                status=ArchiveStatus.TIMED_OUT,
+                error_code="timeout",
+                message=str(error),
+                started_at=started_at,
+                finished_at=utc_now(),
+            )
+        except FileNotFoundError as error:
+            result = ArchiveItemResult(
+                url=request.url,
+                mode=request.mode,
+                preset=request.preset,
+                status=ArchiveStatus.FAILED,
+                error_code="downloader_not_found",
+                message=str(error),
+                started_at=started_at,
+                finished_at=utc_now(),
+            )
+        return result
+
+    @staticmethod
+    def _result_from_process(request: ArchiveRequest, process_result: ProcessResult, started_at: datetime) -> ArchiveItemResult:
+        """Convert a process result into a terminal item result."""
+        succeeded = process_result.returncode == 0
+        return ArchiveItemResult(
+            url=request.url,
+            mode=request.mode,
+            preset=request.preset,
+            status=ArchiveStatus.SUCCEEDED if succeeded else ArchiveStatus.FAILED,
+            exit_code=process_result.returncode,
+            error_code=None if succeeded else "process_failed",
+            message=None if succeeded else _compact_message(process_result.stderr, process_result.stdout, process_result.returncode),
+            started_at=started_at,
+            finished_at=utc_now(),
+        )
+
+    @staticmethod
+    def _to_history_record(result: ArchiveItemResult, job_id: UUID) -> HistoryRecord:
+        """Map a domain result into the persisted history schema."""
+        return HistoryRecord(
+            job_id=job_id,
+            item_id=result.item_id,
+            attempt_id=result.attempt_id,
+            url=result.url,
+            mode=result.mode.value,
+            preset=result.preset,
+            status=cast(TerminalStatus, result.status.value),
+            error_code=result.error_code,
+            exit_code=result.exit_code,
+            message=result.message,
+            output_paths=[str(path) for path in result.output_paths],
+            started_at=result.started_at,
+            finished_at=result.finished_at,
+        )
+
+
+def _compact_message(stderr: str, stdout: str, returncode: int) -> str:
+    """Return the last useful output lines for a concise failure message."""
+    lines = [line.strip() for line in f"{stderr}\n{stdout}".splitlines() if line.strip()]
+    return "\n".join(lines[-2:]) or f"exit code {returncode}"
