@@ -10,7 +10,11 @@ import os
 import sys
 from pathlib import Path
 
+from yt_archive_core.application import ArchiveService
+from yt_archive_core.config import ArchiveConfig, PresetName
+from yt_archive_core.domain import ArchiveJobResult, ArchiveMode, ArchiveRequest
 from yt_archive_core.history import HistoryStore, records_as_json, render_markdown
+from yt_archive_core.infrastructure.downloader import YtDlpDownloader
 from yt_archive_core.queue import add_urls, load_queue, save_queue
 
 
@@ -25,10 +29,24 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers.add_parser("list", help="List queued URLs")
     subparsers.add_parser("clear", help="Clear the queue")
 
+    archive_parser = subparsers.add_parser("archive", help="Archive queued URLs")
+    archive_parser.add_argument("--preset", choices=("video_720p", "audio_mp3"), required=True)
+    archive_parser.add_argument("--dry-run", action="store_true", help="Preview without starting downloads")
+    archive_parser.add_argument("--timeout", type=float, help="Maximum seconds per item")
+    archive_parser.add_argument("--output", type=Path, help="Override the output directory")
+    archive_parser.add_argument("--cookie-file", type=Path, help="Optional external Netscape cookie file")
+
     history_parser = subparsers.add_parser("history", help="Show local archive history")
     history_parser.add_argument("--format", choices=("json", "markdown"), default="markdown")
     history_parser.add_argument("--limit", type=int, help="Show at most the N most recent records")
     return parser
+
+
+def _data_root() -> Path:
+    """Return the platform-appropriate ytak data directory."""
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "ytak"
+    return Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "ytak"
 
 
 def _history_paths() -> tuple[Path, Path]:
@@ -37,11 +55,31 @@ def _history_paths() -> tuple[Path, Path]:
     Returns:
         A tuple containing the canonical JSONL path and Markdown view path.
     """
-    if sys.platform == "darwin":
-        data_root = Path.home() / "Library" / "Application Support" / "ytak"
-    else:
-        data_root = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "ytak"
+    data_root = _data_root()
     return data_root / "history.jsonl", data_root / "history.md"
+
+
+def _archive_config(preset: PresetName, output: Path | None, cookie_file: Path | None, timeout: float | None, dry_run: bool) -> ArchiveConfig:
+    """Build archive configuration from validated CLI options."""
+    mode_name = "video" if preset == "video_720p" else "audio"
+    output_root = output or _data_root() / "archives" / mode_name
+    return ArchiveConfig(
+        preset=preset,
+        output_root=output_root,
+        archive_file=_data_root() / "archives" / f"{mode_name}.txt",
+        cookie_file=cookie_file,
+        timeout_seconds=timeout,
+        dry_run=dry_run,
+    )
+
+
+def _print_archive_summary(result: ArchiveJobResult) -> None:
+    """Render a concise archive job summary."""
+    for index, item in enumerate(result.items, start=1):
+        print(f"[{index}/{len(result.items)}] {item.status.value}: {item.url}")
+        if item.message:
+            print(f"  {item.message}")
+    print(f"Summary: {result.status.value}; {len(result.items)} item(s)")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -58,6 +96,15 @@ def main(argv: list[str] | None = None) -> int:
         save_queue(args.queue_file, [])
         print("Queue cleared")
         return 0
+    if args.command == "archive":
+        preset: PresetName = args.preset
+        mode = ArchiveMode.VIDEO if preset == "video_720p" else ArchiveMode.AUDIO
+        config = _archive_config(preset, args.output, args.cookie_file, args.timeout, args.dry_run)
+        requests = [ArchiveRequest(url, mode, preset) for url in load_queue(args.queue_file)]
+        jsonl_path, markdown_path = _history_paths()
+        result = ArchiveService(YtDlpDownloader(), HistoryStore(jsonl_path, markdown_path)).run(requests, config)
+        _print_archive_summary(result)
+        return result.exit_code
     if args.command == "history":
         jsonl_path, markdown_path = _history_paths()
         store = HistoryStore(jsonl_path, markdown_path)
