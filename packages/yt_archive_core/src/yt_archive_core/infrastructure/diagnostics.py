@@ -1,0 +1,37 @@
+# Path: packages/yt_archive_core/src/yt_archive_core/infrastructure/diagnostics.py
+# Brief: Classify common yt-dlp failures into stable error codes.
+
+"""Small, deterministic yt-dlp diagnostic classifier."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True, slots=True)
+class Diagnostic:
+    """A normalized downloader diagnostic."""
+
+    error_code: str
+    message: str
+
+
+def classify_failure(stderr: str, stdout: str, returncode: int) -> Diagnostic:
+    """Classify process output into a stable error code.
+
+    Args:
+        stderr: Captured standard error.
+        stdout: Captured standard output.
+        returncode: Process return code.
+
+    Returns:
+        Normalized diagnostic with a concise message.
+    """
+    output = f"{stderr}\n{stdout}"
+    lines = [line.strip() for line in output.splitlines() if line.strip()]
+    message = "\n".join(lines[-2:]) or f"exit code {returncode}"
+    if "Sign in to confirm" in output or "cookies are no longer valid" in output:
+        return Diagnostic("authentication_required", message)
+    if "Requested format is not available" in output:
+        return Diagnostic("format_unavailable", message)
+    return Diagnostic("process_failed", message)

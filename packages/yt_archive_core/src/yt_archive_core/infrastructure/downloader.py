@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from yt_archive_core.config import ArchiveConfig
 from yt_archive_core.domain import ArchiveRequest
 from yt_archive_core.infrastructure.process import SubprocessRunner
@@ -44,4 +46,11 @@ class YtDlpDownloader:
         if config.dry_run:
             return ProcessResult(returncode=0, stdout="", stderr="")
         config.output_root.mkdir(parents=True, exist_ok=True)
-        return self._runner.run(command, timeout_seconds=config.timeout_seconds, cwd=config.output_root)
+        before = _files_under(config.output_root)
+        result = self._runner.run(command, timeout_seconds=config.timeout_seconds, cwd=config.output_root)
+        return ProcessResult(result.returncode, result.stdout, result.stderr, tuple(sorted(_files_under(config.output_root) - before)))
+
+
+def _files_under(root: Path) -> set[Path]:
+    """Return regular files below an output root."""
+    return {path for path in root.rglob("*") if path.is_file()}

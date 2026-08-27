@@ -24,6 +24,17 @@ class FakeRunner:
         return ProcessResult(returncode=0, stdout="ok", stderr="")
 
 
+class WritingRunner(FakeRunner):
+    """Create a fake output file to exercise output discovery."""
+
+    def run(self, command: list[str], timeout_seconds: float | None = None, cwd: Path | None = None) -> ProcessResult:
+        """Write a fake media file below the supplied working directory."""
+        assert cwd is not None
+        output = cwd / "result.mp4"
+        output.write_bytes(b"test")
+        return ProcessResult(returncode=0, stdout="ok", stderr="")
+
+
 def make_request() -> ArchiveRequest:
     """Build a valid request for adapter tests."""
     return ArchiveRequest("https://example.com/video", ArchiveMode.VIDEO, "video_720p")
@@ -67,6 +78,14 @@ def test_downloader_dry_run_does_not_call_runner(tmp_path: Path):
     assert result.returncode == 0
     assert runner.calls == []
     assert not config.output_root.exists()
+
+
+def test_downloader_reports_new_output_paths(tmp_path: Path):
+    """New files below output root are returned with the process result."""
+    config = make_config(tmp_path)
+    result = YtDlpDownloader(runner=WritingRunner()).download(make_request(), config)
+
+    assert result.output_paths == (config.output_root / "result.mp4",)
 
 
 def test_subprocess_runner_translates_timeout(monkeypatch):

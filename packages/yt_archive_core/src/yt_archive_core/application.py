@@ -12,6 +12,7 @@ from uuid import UUID, uuid4
 from yt_archive_core.config import ArchiveConfig
 from yt_archive_core.domain import ArchiveItemResult, ArchiveJobResult, ArchiveRequest, ArchiveStatus, utc_now
 from yt_archive_core.history import HistoryRecord, HistoryStore, TerminalStatus
+from yt_archive_core.infrastructure.diagnostics import classify_failure
 from yt_archive_core.ports import DownloaderPort, ProcessResult, ProcessTimeoutError
 
 
@@ -100,14 +101,16 @@ class ArchiveService:
     def _result_from_process(request: ArchiveRequest, process_result: ProcessResult, started_at: datetime) -> ArchiveItemResult:
         """Convert a process result into a terminal item result."""
         succeeded = process_result.returncode == 0
+        diagnostic = None if succeeded else classify_failure(process_result.stderr, process_result.stdout, process_result.returncode)
         return ArchiveItemResult(
             url=request.url,
             mode=request.mode,
             preset=request.preset,
             status=ArchiveStatus.SUCCEEDED if succeeded else ArchiveStatus.FAILED,
             exit_code=process_result.returncode,
-            error_code=None if succeeded else "process_failed",
-            message=None if succeeded else _compact_message(process_result.stderr, process_result.stdout, process_result.returncode),
+            error_code=None if diagnostic is None else diagnostic.error_code,
+            message=None if diagnostic is None else diagnostic.message,
+            output_paths=process_result.output_paths,
             started_at=started_at,
             finished_at=utc_now(),
         )
@@ -130,9 +133,3 @@ class ArchiveService:
             started_at=result.started_at,
             finished_at=result.finished_at,
         )
-
-
-def _compact_message(stderr: str, stdout: str, returncode: int) -> str:
-    """Return the last useful output lines for a concise failure message."""
-    lines = [line.strip() for line in f"{stderr}\n{stdout}".splitlines() if line.strip()]
-    return "\n".join(lines[-2:]) or f"exit code {returncode}"

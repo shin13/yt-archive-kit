@@ -20,6 +20,7 @@ class ProcessResult:
     returncode: int
     stdout: str
     stderr: str
+    output_paths: tuple[Path, ...] = ()
 
 
 class ProcessTimeoutError(TimeoutError):

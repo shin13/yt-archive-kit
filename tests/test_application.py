@@ -70,6 +70,16 @@ def test_service_maps_timeout_to_terminal_result_and_history(tmp_path: Path):
     assert store.read()[0].status == "timed_out"
 
 
+def test_service_classifies_authentication_failure(tmp_path: Path):
+    """Common yt-dlp bot checks receive a stable error code."""
+    store = HistoryStore(tmp_path / "history.jsonl")
+    service = ArchiveService(FakeDownloader([ProcessResult(1, "", "Sign in to confirm you are not a bot")]), store)
+
+    result = service.run([make_request()], make_config(tmp_path))
+
+    assert result.items[0].error_code == "authentication_required"
+
+
 def test_service_dry_run_does_not_persist_history(tmp_path: Path):
     """Dry-run does not invoke the downloader or create history."""
     downloader = FakeDownloader([])
