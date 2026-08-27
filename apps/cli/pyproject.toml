@@ -1,0 +1,19 @@
+[project]
+name = "ytak-cli"
+version = "0.1.0"
+description = "Command-line interface for YT Archive Kit"
+requires-python = ">=3.11"
+dependencies = ["yt-archive-core"]
+
+[project.scripts]
+ytak = "ytak_cli.__main__:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv.sources]
+yt-archive-core = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ytak_cli"]

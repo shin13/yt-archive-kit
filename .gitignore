@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.py[cod]
+*.log
+.DS_Store
+
+# Local runtime data and credentials
+.config/
+data/
+cookies*.txt
+*.archive
