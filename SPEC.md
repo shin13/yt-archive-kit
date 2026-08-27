@@ -70,7 +70,7 @@ apps/macos     ─┘              │
 最低限度模型：
 
 - `ArchiveMode`: `video`、`audio`
-- `ArchiveStatus`: `pending`、`running`、`succeeded`、`skipped`、`failed`、`partial`、`cancelled`、`timed_out`
+- `ArchiveStatus`: `pending`、`running`、`succeeded`、`skipped`、`failed`、`partial`、`cancelled`、`timed_out`、`empty`
 - `ArchiveRequest`
 - `ArchiveItemResult`
 - `ArchiveJobResult`
