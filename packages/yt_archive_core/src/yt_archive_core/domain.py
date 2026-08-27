@@ -55,19 +55,11 @@ class ArchiveRequest:
         url: Original HTTP or HTTPS source URL.
         mode: Video or audio archive mode.
         preset: Named output preset.
-        output_root: Root directory for produced files.
-        archive_file: Path used by the downloader archive.
-        timeout_seconds: Maximum duration for the request.
-        dry_run: Whether to preview without starting a download.
     """
 
     url: str
     mode: ArchiveMode
     preset: str
-    output_root: Path
-    archive_file: Path
-    timeout_seconds: float | None = None
-    dry_run: bool = False
 
     def __post_init__(self) -> None:
         """Validate request invariants without normalizing the source URL."""
@@ -78,8 +70,6 @@ class ArchiveRequest:
             raise ValueError("url must use an HTTP(S) scheme and include a host")
         if not self.preset.strip():
             raise ValueError("preset must not be blank")
-        if self.timeout_seconds is not None and self.timeout_seconds <= 0:
-            raise ValueError("timeout_seconds must be greater than zero")
 
 
 @dataclass(frozen=True, slots=True)

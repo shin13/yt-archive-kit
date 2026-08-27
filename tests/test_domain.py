@@ -28,8 +28,6 @@ def request_kwargs() -> RequestKwargs:
         "url": "https://example.com/video",
         "mode": ArchiveMode.VIDEO,
         "preset": "video_720p",
-        "output_root": Path("/tmp/archives/video"),
-        "archive_file": Path("/tmp/archives/video.txt"),
     }
 
 
@@ -56,12 +54,6 @@ def test_archive_request_rejects_non_http_url(request_kwargs: RequestKwargs):
     """Local paths and non-HTTP schemes are rejected."""
     with pytest.raises(ValueError, match=r"HTTP\(S\)"):
         ArchiveRequest(**{**request_kwargs, "url": "file:///tmp/video.mp4"})
-
-
-def test_archive_request_rejects_non_positive_timeout(request_kwargs: RequestKwargs):
-    """A timeout must be positive when supplied."""
-    with pytest.raises(ValueError, match="greater than zero"):
-        ArchiveRequest(**{**request_kwargs, "timeout_seconds": 0})
 
 
 def test_empty_job_has_no_failure_and_zero_exit_code():
