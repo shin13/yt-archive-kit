@@ -16,6 +16,12 @@ class Diagnostic:
     message: str
 
 
+def is_archive_skipped(stdout: str, stderr: str) -> bool:
+    """Return whether yt-dlp reports an archive skip."""
+    output = f"{stdout}\n{stderr}".lower()
+    return "has already been recorded in the archive" in output
+
+
 def classify_failure(stderr: str, stdout: str, returncode: int) -> Diagnostic:
     """Classify process output into a stable error code.
 

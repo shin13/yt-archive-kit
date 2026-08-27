@@ -1,7 +1,12 @@
 # Path: tests/test_diagnostics.py
 # Brief: Verify stable classification of common yt-dlp failures.
 
-from yt_archive_core.infrastructure.diagnostics import classify_failure
+from yt_archive_core.infrastructure.diagnostics import classify_failure, is_archive_skipped
+
+
+def test_detect_archive_skip():
+    """The downloader archive message maps to a skipped item."""
+    assert is_archive_skipped("[download] has already been recorded in the archive", "")
 
 
 def test_classify_authentication_failure():

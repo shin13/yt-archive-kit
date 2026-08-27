@@ -21,6 +21,7 @@ class ProcessResult:
     stdout: str
     stderr: str
     output_paths: tuple[Path, ...] = ()
+    archive_skipped: bool = False
 
 
 class ProcessTimeoutError(TimeoutError):

@@ -1,6 +1,7 @@
 # Path: tests/test_application.py
 # Brief: Verify sequential archive execution and history integration.
 
+from collections.abc import Iterable
 from pathlib import Path
 
 from yt_archive_core.application import ArchiveService
@@ -13,7 +14,7 @@ from yt_archive_core.ports import ProcessResult, ProcessTimeoutError
 class FakeDownloader:
     """Return configured results without starting yt-dlp."""
 
-    def __init__(self, outcomes: list[ProcessResult | Exception]) -> None:
+    def __init__(self, outcomes: Iterable[ProcessResult | Exception]) -> None:
         """Store one outcome per download call."""
         self._outcomes = iter(outcomes)
         self.calls: list[str] = []
@@ -78,6 +79,18 @@ def test_service_classifies_authentication_failure(tmp_path: Path):
     result = service.run([make_request()], make_config(tmp_path))
 
     assert result.items[0].error_code == "authentication_required"
+
+
+def test_service_preserves_archive_skip(tmp_path: Path):
+    """A successful archive skip remains distinct from a new download."""
+    store = HistoryStore(tmp_path / "history.jsonl")
+    downloader = FakeDownloader([ProcessResult(0, "has already been recorded in the archive", "", archive_skipped=True)])
+    service = ArchiveService(downloader, store)
+
+    result = service.run([make_request()], make_config(tmp_path))
+
+    assert result.items[0].status is ArchiveStatus.SKIPPED
+    assert store.read()[0].status == "skipped"
 
 
 def test_service_dry_run_does_not_persist_history(tmp_path: Path):

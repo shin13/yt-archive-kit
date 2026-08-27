@@ -9,6 +9,7 @@ from pathlib import Path
 
 from yt_archive_core.config import ArchiveConfig
 from yt_archive_core.domain import ArchiveRequest
+from yt_archive_core.infrastructure.diagnostics import is_archive_skipped
 from yt_archive_core.infrastructure.process import SubprocessRunner
 from yt_archive_core.infrastructure.yt_dlp import YtDlpCommandBuilder
 from yt_archive_core.ports import ProcessResult, ProcessRunnerPort
@@ -48,9 +49,15 @@ class YtDlpDownloader:
         config.output_root.mkdir(parents=True, exist_ok=True)
         before = _files_under(config.output_root)
         result = self._runner.run(command, timeout_seconds=config.timeout_seconds, cwd=config.output_root)
-        return ProcessResult(result.returncode, result.stdout, result.stderr, tuple(sorted(_files_under(config.output_root) - before)))
+        return ProcessResult(
+            result.returncode,
+            result.stdout,
+            result.stderr,
+            tuple(sorted(_files_under(config.output_root) - before)),
+            is_archive_skipped(result.stdout, result.stderr),
+        )
 
 
 def _files_under(root: Path) -> set[Path]:
     """Return regular files below an output root."""
-    return {path for path in root.rglob("*") if path.is_file()}
+    return {path for path in root.rglob("*") if path.is_file() and not path.is_symlink()}

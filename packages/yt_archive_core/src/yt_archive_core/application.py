@@ -101,12 +101,13 @@ class ArchiveService:
     def _result_from_process(request: ArchiveRequest, process_result: ProcessResult, started_at: datetime) -> ArchiveItemResult:
         """Convert a process result into a terminal item result."""
         succeeded = process_result.returncode == 0
+        skipped = succeeded and process_result.archive_skipped
         diagnostic = None if succeeded else classify_failure(process_result.stderr, process_result.stdout, process_result.returncode)
         return ArchiveItemResult(
             url=request.url,
             mode=request.mode,
             preset=request.preset,
-            status=ArchiveStatus.SUCCEEDED if succeeded else ArchiveStatus.FAILED,
+            status=ArchiveStatus.SKIPPED if skipped else ArchiveStatus.SUCCEEDED if succeeded else ArchiveStatus.FAILED,
             exit_code=process_result.returncode,
             error_code=None if diagnostic is None else diagnostic.error_code,
             message=None if diagnostic is None else diagnostic.message,
