@@ -1,0 +1,47 @@
+# Path: packages/yt_archive_core/src/yt_archive_core/infrastructure/downloader.py
+# Brief: Adapt archive requests to the yt-dlp process runner.
+
+"""yt-dlp downloader adapter."""
+
+from __future__ import annotations
+
+from yt_archive_core.config import ArchiveConfig
+from yt_archive_core.domain import ArchiveRequest
+from yt_archive_core.infrastructure.process import SubprocessRunner
+from yt_archive_core.infrastructure.yt_dlp import YtDlpCommandBuilder
+from yt_archive_core.ports import ProcessResult, ProcessRunnerPort
+
+
+class YtDlpDownloader:
+    """Build and execute yt-dlp commands through an injected process port."""
+
+    def __init__(self, runner: ProcessRunnerPort | None = None, command_builder: YtDlpCommandBuilder | None = None) -> None:
+        """Initialize the downloader adapter.
+
+        Args:
+            runner: Process implementation; defaults to ``SubprocessRunner``.
+            command_builder: Command builder; defaults to ``YtDlpCommandBuilder``.
+        """
+        self._runner = runner or SubprocessRunner()
+        self._command_builder = command_builder or YtDlpCommandBuilder()
+
+    def download(self, request: ArchiveRequest, config: ArchiveConfig) -> ProcessResult:
+        """Execute one archive request.
+
+        Args:
+            request: Validated source URL, mode, and preset.
+            config: Validated runtime configuration.
+
+        Returns:
+            Captured yt-dlp process result.
+
+        Raises:
+            FileNotFoundError: If yt-dlp is unavailable.
+            TimeoutError: If the configured timeout is exceeded.
+            ValueError: If request and configuration are incompatible.
+        """
+        command = self._command_builder.build(request, config)
+        if config.dry_run:
+            return ProcessResult(returncode=0, stdout="", stderr="")
+        config.output_root.mkdir(parents=True, exist_ok=True)
+        return self._runner.run(command, timeout_seconds=config.timeout_seconds, cwd=config.output_root)

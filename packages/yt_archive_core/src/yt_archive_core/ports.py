@@ -1,0 +1,44 @@
+# Path: packages/yt_archive_core/src/yt_archive_core/ports.py
+# Brief: Define replaceable boundaries for external process execution.
+
+"""Ports used by application and infrastructure adapters."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Protocol
+
+
+@dataclass(frozen=True, slots=True)
+class ProcessResult:
+    """Capture the observable result of an external process."""
+
+    returncode: int
+    stdout: str
+    stderr: str
+
+
+class ProcessTimeoutError(TimeoutError):
+    """Indicate that an external process exceeded its timeout."""
+
+
+class ProcessRunnerPort(Protocol):
+    """Run an argument list without shell interpretation."""
+
+    def run(self, command: list[str], timeout_seconds: float | None = None, cwd: Path | None = None) -> ProcessResult:
+        """Run a process and capture its result.
+
+        Args:
+            command: Executable and arguments, without shell interpolation.
+            timeout_seconds: Optional process timeout.
+            cwd: Optional process working directory.
+
+        Returns:
+            Captured process result.
+
+        Raises:
+            FileNotFoundError: If the executable is unavailable.
+            ProcessTimeoutError: If the process exceeds the timeout.
+        """
+        ...

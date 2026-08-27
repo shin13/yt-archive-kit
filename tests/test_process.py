@@ -1,0 +1,79 @@
+# Path: tests/test_process.py
+# Brief: Verify process ports and yt-dlp adapter lifecycle behavior.
+
+import subprocess
+from pathlib import Path
+from typing import ClassVar
+
+import pytest
+from yt_archive_core.config import ArchiveConfig
+from yt_archive_core.domain import ArchiveMode, ArchiveRequest
+from yt_archive_core.infrastructure.downloader import YtDlpDownloader
+from yt_archive_core.infrastructure.process import SubprocessRunner
+from yt_archive_core.ports import ProcessResult
+
+
+class FakeRunner:
+    """Capture runner calls without starting an external process."""
+
+    calls: ClassVar[list[tuple[list[str], float | None, Path | None]]] = []
+
+    def run(self, command: list[str], timeout_seconds: float | None = None, cwd: Path | None = None) -> ProcessResult:
+        """Record a call and return a successful fake result."""
+        self.calls.append((command, timeout_seconds, cwd))
+        return ProcessResult(returncode=0, stdout="ok", stderr="")
+
+
+def make_request() -> ArchiveRequest:
+    """Build a valid request for adapter tests."""
+    return ArchiveRequest("https://example.com/video", ArchiveMode.VIDEO, "video_720p")
+
+
+def make_config(tmp_path: Path, dry_run: bool = False) -> ArchiveConfig:
+    """Build a valid configuration for adapter tests."""
+    return ArchiveConfig(
+        preset="video_720p",
+        output_root=tmp_path / "nested" / "output",
+        archive_file=tmp_path / "nested" / "archive.txt",
+        timeout_seconds=12,
+        dry_run=dry_run,
+    )
+
+
+def test_downloader_injects_command_and_timeout(tmp_path: Path):
+    """The adapter passes built command, timeout, and cwd to the runner."""
+    runner = FakeRunner()
+    runner.calls.clear()
+    result = YtDlpDownloader(runner=runner).download(make_request(), make_config(tmp_path))
+
+    assert result.returncode == 0
+    command, timeout_seconds, cwd = runner.calls[0]
+    assert command[0] == "yt-dlp"
+    assert command[-1] == "https://example.com/video"
+    assert timeout_seconds == 12
+    assert cwd == tmp_path / "nested" / "output"
+    assert cwd is not None
+    assert cwd.exists()
+
+
+def test_downloader_dry_run_does_not_call_runner(tmp_path: Path):
+    """Dry-run returns success without creating output or starting a process."""
+    runner = FakeRunner()
+    runner.calls.clear()
+    config = make_config(tmp_path, dry_run=True)
+
+    result = YtDlpDownloader(runner=runner).download(make_request(), config)
+
+    assert result.returncode == 0
+    assert runner.calls == []
+    assert not config.output_root.exists()
+
+
+def test_subprocess_runner_translates_timeout(monkeypatch):
+    """The subprocess adapter exposes a domain-neutral timeout error."""
+    def raise_timeout(*args, **kwargs):
+        raise subprocess.TimeoutExpired(cmd=args[0], timeout=kwargs["timeout"])
+
+    monkeypatch.setattr("subprocess.run", raise_timeout)
+    with pytest.raises(TimeoutError, match="timed out"):
+        SubprocessRunner().run(["yt-dlp"], timeout_seconds=2)
