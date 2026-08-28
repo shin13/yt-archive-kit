@@ -51,7 +51,6 @@ History and archives belong in platform user data directories. Queue data, cooki
 - map `ArchiveItemPlan` variants to independent archive child requests
 - already-archived preflight and explicit skip/replace policy
 - local JSON bridge for the macOS adapter
-- concrete metadata inspector backed by yt-dlp probe
 - attribution for pure process-level yt-dlp failures without item events
 - MCP adapter
 - macOS production adapter
