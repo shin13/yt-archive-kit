@@ -1,7 +1,7 @@
 # Path: tests/test_process.py
 # Brief: Verify process ports and yt-dlp adapter lifecycle behavior.
 
-import subprocess
+import sys
 from pathlib import Path
 from typing import ClassVar
 
@@ -10,7 +10,7 @@ from yt_archive_core.config import ArchiveConfig
 from yt_archive_core.domain import ArchiveMode, ArchiveRequest
 from yt_archive_core.infrastructure.downloader import YtDlpDownloader
 from yt_archive_core.infrastructure.process import SubprocessRunner
-from yt_archive_core.ports import ProcessResult
+from yt_archive_core.ports import ProcessCancelledError, ProcessResult, ProcessTimeoutError
 
 
 class FakeRunner:
@@ -165,20 +165,52 @@ def test_downloader_parses_tab_item_observations(tmp_path: Path):
 
 
 def test_subprocess_runner_translates_timeout(monkeypatch):
-    """The subprocess adapter exposes a domain-neutral timeout error."""
-    def raise_timeout(*args, **kwargs):
-        raise subprocess.TimeoutExpired(cmd=args[0], timeout=kwargs["timeout"])
-
-    monkeypatch.setattr("subprocess.run", raise_timeout)
-    with pytest.raises(TimeoutError, match="timed out"):
-        SubprocessRunner().run(["yt-dlp"], timeout_seconds=2)
+    """The subprocess adapter stops a command that exceeds its timeout."""
+    with pytest.raises(ProcessTimeoutError, match="timed out"):
+        SubprocessRunner().run([sys.executable, "-c", "import time; time.sleep(1)"], timeout_seconds=0.01)
 
 
 def test_subprocess_runner_translates_keyboard_interrupt(monkeypatch):
     """User interruption becomes a cancellation port error."""
-    def raise_interrupt(*args, **kwargs):
-        raise KeyboardInterrupt
+    class InterruptingProcess:
+        """Fake process that records termination after interruption."""
 
-    monkeypatch.setattr("subprocess.run", raise_interrupt)
-    with pytest.raises(Exception, match="cancelled"):
+        pid = 12345
+        terminated = False
+        communicate_calls = 0
+
+        def communicate(self, timeout=None):
+            """Raise interruption before process completion."""
+            self.communicate_calls += 1
+            if self.communicate_calls == 1:
+                raise KeyboardInterrupt
+            return "", ""
+
+        def poll(self):
+            """Report that the fake process is still running."""
+            return None if not self.terminated else 0
+
+        def wait(self, timeout=None):
+            """Finish after termination."""
+            self.terminated = True
+            return 0
+
+        def terminate(self):
+            """Record fallback termination."""
+            self.terminated = True
+
+        def kill(self):
+            """Record fallback kill."""
+            self.terminated = True
+
+    process = InterruptingProcess()
+
+    def make_process(*args, **kwargs):
+        """Return the interrupting process fake."""
+        return process
+
+    monkeypatch.setattr("subprocess.Popen", make_process)
+    monkeypatch.setattr("os.killpg", lambda *args: setattr(process, "terminated", True))
+    with pytest.raises(ProcessCancelledError, match="cancelled"):
         SubprocessRunner().run(["yt-dlp"])
+    assert process.terminated
