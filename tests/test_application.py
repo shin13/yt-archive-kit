@@ -5,7 +5,13 @@ from collections.abc import Iterable
 from pathlib import Path
 
 import pytest
-from yt_archive_core.application import ArchiveHistoryError, ArchiveService, InspectUrl, PreflightArchive
+from yt_archive_core.application import (
+    ArchiveHistoryError,
+    ArchiveService,
+    InspectUrl,
+    PreflightArchive,
+    PreviewArchive,
+)
 from yt_archive_core.config import ArchiveConfig
 from yt_archive_core.domain import (
     ArchiveDisposition,
@@ -166,6 +172,14 @@ def test_preflight_allows_archived_variant_only_with_explicit_replace():
 
     assert decision.disposition is ArchiveDisposition.READY
     assert decision.message == "replace confirmed"
+
+
+def test_preview_archive_does_not_call_downloader_or_write_history():
+    """Preview returns explicit no-download results for validated requests."""
+    result = PreviewArchive().run([make_request()])
+
+    assert result.status is ArchiveStatus.SKIPPED
+    assert result.items[0].message == "preview; no download started"
 
 
 def test_service_maps_timeout_to_terminal_result_and_history(tmp_path: Path):

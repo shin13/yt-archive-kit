@@ -121,6 +121,34 @@ class PreflightArchive:
         return tuple(decisions)
 
 
+class PreviewArchive:
+    """Build a non-executing archive result for preview adapters."""
+
+    def run(self, requests: list[ArchiveRequest]) -> ArchiveJobResult:
+        """Return skipped preview results without invoking tools or history.
+
+        Args:
+            requests: Ordered, validated archive requests.
+
+        Returns:
+            A job result whose items describe the requests that would execute.
+        """
+        now = utc_now()
+        items = tuple(
+            ArchiveItemResult(
+                url=request.url,
+                mode=request.mode,
+                preset=request.preset,
+                status=ArchiveStatus.SKIPPED,
+                message="preview; no download started",
+                started_at=now,
+                finished_at=now,
+            )
+            for request in requests
+        )
+        return ArchiveJobResult.from_items(list(items))
+
+
 class ArchiveService:
     """Run archive requests sequentially and persist their terminal outcomes."""
 
