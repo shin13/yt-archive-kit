@@ -128,6 +128,23 @@ def test_downloader_ignores_empty_output_files(tmp_path: Path):
     assert result.output_paths == ()
 
 
+def test_downloader_parses_structured_item_observations(tmp_path: Path):
+    """Structured item lines are exposed alongside the process result."""
+    config = make_config(tmp_path)
+
+    class ItemRunner(FakeRunner):
+        """Return one structured item observation."""
+
+        def run(self, command: list[str], timeout_seconds: float | None = None, cwd: Path | None = None) -> ProcessResult:
+            """Return an item event in mixed process output."""
+            return ProcessResult(0, 'progress\nYTAK_ITEM\t{"url":"https://example.com/item"}', "")
+
+    result = YtDlpDownloader(runner=ItemRunner()).download(make_request(), config)
+
+    assert len(result.item_results) == 1
+    assert result.item_results[0].url == "https://example.com/item"
+
+
 def test_subprocess_runner_translates_timeout(monkeypatch):
     """The subprocess adapter exposes a domain-neutral timeout error."""
     def raise_timeout(*args, **kwargs):

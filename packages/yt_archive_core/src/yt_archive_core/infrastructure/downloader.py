@@ -10,6 +10,7 @@ from pathlib import Path
 from yt_archive_core.config import ArchiveConfig
 from yt_archive_core.domain import ArchiveRequest
 from yt_archive_core.infrastructure.diagnostics import is_archive_skipped
+from yt_archive_core.infrastructure.item_parser import parse_item_observations
 from yt_archive_core.infrastructure.process import SubprocessRunner
 from yt_archive_core.infrastructure.yt_dlp import YtDlpCommandBuilder
 from yt_archive_core.ports import ProcessResult, ProcessRunnerPort
@@ -56,6 +57,7 @@ class YtDlpDownloader:
             result.stderr,
             tuple(sorted(path for path, signature in after.items() if before.get(path) != signature)),
             is_archive_skipped(result.stdout, result.stderr),
+            parse_item_observations(result.stdout),
         )
 
 
