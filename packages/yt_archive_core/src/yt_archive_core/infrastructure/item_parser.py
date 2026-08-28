@@ -38,10 +38,31 @@ def parse_item_observations(stdout: str) -> tuple[ProcessItemResult, ...]:
                     stderr=str(payload.get("stderr", "")),
                     output_paths=tuple(Path(path) for path in payload.get("output_paths", [])),
                     archive_skipped=bool(payload.get("archive_skipped", False)),
+                    playlist_index=_parse_optional_int(str(payload.get("playlist_index", ""))),
+                    playlist_item_count=_parse_optional_int(str(payload.get("playlist_item_count", ""))),
                 )
             )
         except (KeyError, TypeError, ValueError, json.JSONDecodeError):
             fields = payload_text.split("\t")
             if len(fields) == 2 and fields[0] and fields[1]:
                 observations.append(ProcessItemResult(url=fields[0], returncode=0, output_paths=(Path(fields[1]),)))
+            elif len(fields) == 4 and fields[0] and fields[1]:
+                observations.append(
+                    ProcessItemResult(
+                        url=fields[0],
+                        returncode=0,
+                        output_paths=(Path(fields[1]),),
+                        playlist_index=_parse_optional_int(fields[2]),
+                        playlist_item_count=_parse_optional_int(fields[3]),
+                    )
+                )
     return tuple(observations)
+
+
+def _parse_optional_int(value: str) -> int | None:
+    """Parse a positive integer metadata field, treating placeholders as absent."""
+    try:
+        parsed = int(value)
+    except ValueError:
+        return None
+    return parsed if parsed > 0 else None

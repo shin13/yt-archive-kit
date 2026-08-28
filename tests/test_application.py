@@ -101,8 +101,8 @@ def test_service_aggregates_playlist_item_observations(tmp_path: Path):
     first_output.write_bytes(b"first")
     second_url = "https://example.com/second"
     observations = (
-        ProcessItemResult("https://example.com/first", 0, output_paths=(first_output,)),
-        ProcessItemResult(second_url, 1, stderr="format unavailable"),
+        ProcessItemResult("https://example.com/first", 0, output_paths=(first_output,), playlist_item_count=5),
+        ProcessItemResult(second_url, 1, stderr="format unavailable", playlist_item_count=5),
     )
     store = HistoryStore(tmp_path / "history.jsonl")
     service = ArchiveService(FakeDownloader([ProcessResult(1, "", "", item_results=observations)]), store)
@@ -111,7 +111,7 @@ def test_service_aggregates_playlist_item_observations(tmp_path: Path):
 
     assert [item.url for item in result.items] == ["https://example.com/first", second_url]
     assert [item.status for item in result.items] == [ArchiveStatus.SUCCEEDED, ArchiveStatus.FAILED]
-    assert all(item.playlist_item_count == 2 for item in result.items)
+    assert all(item.playlist_item_count == 5 for item in result.items)
     assert result.status is ArchiveStatus.PARTIAL
     assert result.counts_by_status == {ArchiveStatus.SUCCEEDED: 1, ArchiveStatus.FAILED: 1}
     assert [record.url for record in store.read()] == ["https://example.com/first", second_url]

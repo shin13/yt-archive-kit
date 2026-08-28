@@ -154,12 +154,14 @@ def test_downloader_parses_tab_item_observations(tmp_path: Path):
 
         def run(self, command: list[str], timeout_seconds: float | None = None, cwd: Path | None = None) -> ProcessResult:
             """Return a simulated after-move event."""
-            return ProcessResult(0, "YTAK_ITEM\thttps://example.com/item\t/tmp/item.mp4", "")
+            return ProcessResult(0, "YTAK_ITEM\thttps://example.com/item\t/tmp/item.mp4\t3\t5", "")
 
     result = YtDlpDownloader(runner=TabItemRunner()).download(make_request(), config)
 
     assert result.item_results[0].url == "https://example.com/item"
     assert result.item_results[0].output_paths == (Path("/tmp/item.mp4"),)
+    assert result.item_results[0].playlist_index == 3
+    assert result.item_results[0].playlist_item_count == 5
 
 
 def test_subprocess_runner_translates_timeout(monkeypatch):

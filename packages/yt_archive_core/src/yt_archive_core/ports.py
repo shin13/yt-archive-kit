@@ -36,6 +36,8 @@ class ProcessItemResult:
     output_paths: tuple[Path, ...] = ()
     archive_skipped: bool = False
     partial_failure: bool = False
+    playlist_index: int | None = None
+    playlist_item_count: int | None = None
 
 
 class ProcessTimeoutError(TimeoutError):
