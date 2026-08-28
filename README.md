@@ -1,6 +1,6 @@
 # YT Archive Kit
 
-YT Archive Kit 是一個小工具：貼上一個影片連結或 playlist，就能備份成影片或 MP3。CLI 指令是 `ytak`。
+YT Archive Kit 是一個基於 [yt-dlp](https://github.com/yt-dlp/yt-dlp) 開發的個人專案，也是一個簡單的小工具：貼上一個影片連結或 playlist，就能備份成影片或 MP3。CLI 指令是 `ytak`。
 
 [![CI](https://github.com/shin13/yt-archive-kit/actions/workflows/ci.yml/badge.svg)](https://github.com/shin13/yt-archive-kit/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -93,7 +93,7 @@ YTAK_RUN_INTEGRATION=1 uv run pytest -m integration
 
 ## English
 
-YT Archive Kit is a small tool: give it a video link or a playlist, and it saves the content as video or MP3. The CLI command is `ytak`.
+YT Archive Kit is a personal project built on [yt-dlp](https://github.com/yt-dlp/yt-dlp). It is a small tool: give it a video link or a playlist, and it saves the content as video or MP3. The CLI command is `ytak`.
 
 ### Quick try
 
