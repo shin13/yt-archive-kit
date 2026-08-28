@@ -137,6 +137,17 @@ class ArchiveService:
             (observation.playlist_item_count or 0 for observation in observations),
             default=0,
         )
+        observed_indexes = {observation.playlist_index for observation in observations if observation.playlist_index is not None}
+        if process_result.returncode == 0 and declared_count and len(observed_indexes) < declared_count and observed_indexes:
+            observations.append(
+                ProcessItemResult(
+                    url=request.url,
+                    returncode=1,
+                    stderr="One or more playlist items produced no completion event.",
+                    partial_failure=True,
+                    playlist_item_count=declared_count,
+                )
+            )
         playlist_item_count = declared_count or len(observations) if process_result.item_results else None
         return [
             ArchiveService._result_from_observation(request, observation, started_at, playlist_item_count)

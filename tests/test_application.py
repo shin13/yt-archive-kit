@@ -133,6 +133,24 @@ def test_service_preserves_unattributed_playlist_process_failure(tmp_path: Path)
     assert result.status is ArchiveStatus.PARTIAL
 
 
+def test_service_detects_missing_playlist_completion_event(tmp_path: Path):
+    """Missing indexed events become an explicit partial failure."""
+    output_path = tmp_path / "first.mp4"
+    output_path.write_bytes(b"first")
+    observations = (
+        ProcessItemResult("https://example.com/first", 0, output_paths=(output_path,), playlist_index=1, playlist_item_count=3),
+        ProcessItemResult("https://example.com/third", 0, output_paths=(tmp_path / "third.mp4",), playlist_index=3, playlist_item_count=3),
+    )
+    store = HistoryStore(tmp_path / "history.jsonl")
+    service = ArchiveService(FakeDownloader([ProcessResult(0, "", "", item_results=observations)]), store)
+
+    result = service.run([make_request("https://example.com/playlist")], make_config(tmp_path))
+
+    assert len(result.items) == 3
+    assert result.items[-1].error_code == "partial_playlist_failure"
+    assert result.status is ArchiveStatus.PARTIAL
+
+
 def test_service_preserves_archive_skip(tmp_path: Path):
     """A successful archive skip remains distinct from a new download."""
     store = HistoryStore(tmp_path / "history.jsonl")
