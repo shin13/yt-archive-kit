@@ -13,7 +13,7 @@ The core and CLI currently support:
 - playlist item observations, declared item counts, and partial-job detection
 - subprocess timeout and cancellation handling with process-group termination
 
-Playlist failure URL identity remains incomplete when yt-dlp reports only a process-level error.
+Playlist start／completion events correlate failed items with URL and index when yt-dlp emits `before_dl` events. Pure process-level errors without item events remain unattributed.
 MCP and macOS adapters remain deferred until the core contract is stable.
 
 ## Development

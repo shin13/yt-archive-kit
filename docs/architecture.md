@@ -27,7 +27,8 @@ The process boundary uses argument lists, captured stdout/stderr, timeout handli
 - An archive hit is `skipped`, not `succeeded`.
 - Mixed item outcomes produce `partial` and a non-zero CLI exit code.
 - Missing indexed playlist completion events produce `partial_playlist_failure`.
-- A process-level playlist failure without an item identity is retained as an unattributed failure result.
+- `before_dl:YTAK_ITEM_START` and `after_move:YTAK_ITEM` events are paired by URL and playlist index; missing completion becomes an item-level partial failure.
+- A process-level playlist failure without any item event is retained as an unattributed failure result.
 
 ## Runtime data and security
 
@@ -35,6 +36,6 @@ History and archives belong in platform user data directories. Queue data, cooki
 
 ## Deferred work
 
-- reliable yt-dlp failure-event URL identity under `--ignore-errors`
 - full CLI cancellation end-to-end verification
+- attribution for pure process-level yt-dlp failures without item events
 - MCP and macOS adapters
