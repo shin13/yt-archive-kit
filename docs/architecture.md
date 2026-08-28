@@ -29,9 +29,10 @@ remain machine-readable so adapters can preserve the URL and offer retry/remove 
 fake metadata.
 
 An `ArchiveItemPlan` represents one source item and one or more selected `ArchiveVariant` values. A
-variant has its own stable identity, mode, and preset. The current archive executor still accepts the
-legacy single-variant `ArchiveRequest`; mapping item plans into independent child archive requests is
-the next integration stage and must preserve parent/child identity and partial outcomes.
+variant has its own stable identity, mode, and preset. `ArchiveService.run_plans` expands each plan into
+backward-compatible child `ArchiveRequest` values, preserves parent/variant identity through terminal
+results and history, and exposes parent aggregation. The bridge and macOS adapters still need to adopt
+this multi-variant contract before real archive execution.
 
 ## Current result semantics
 

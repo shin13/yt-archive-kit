@@ -75,6 +75,8 @@ class ArchiveRequest:
     url: str
     mode: ArchiveMode
     preset: str
+    item_id: UUID | None = None
+    variant_id: UUID | None = None
 
     def __post_init__(self) -> None:
         """Validate request invariants without normalizing the source URL."""
@@ -156,6 +158,22 @@ class ArchiveItemPlan:
         keys = [(variant.mode, variant.preset) for variant in self.variants]
         if len(keys) != len(set(keys)):
             raise ValueError("item plan variants must be unique")
+        variant_ids = [variant.variant_id for variant in self.variants]
+        if len(variant_ids) != len(set(variant_ids)):
+            raise ValueError("item plan variants must have unique identity")
+
+    def to_requests(self) -> tuple[ArchiveRequest, ...]:
+        """Expand selected variants into child archive requests."""
+        return tuple(
+            ArchiveRequest(
+                url=self.url,
+                mode=variant.mode,
+                preset=variant.preset,
+                item_id=self.item_id,
+                variant_id=variant.variant_id,
+            )
+            for variant in self.variants
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -198,6 +216,7 @@ class ArchiveItemResult:
     message: str | None = None
     output_paths: tuple[Path, ...] = ()
     item_id: UUID = field(default_factory=uuid4)
+    variant_id: UUID | None = None
     attempt_id: UUID = field(default_factory=uuid4)
     playlist_item_count: int | None = None
 
@@ -211,6 +230,28 @@ class ArchiveItemResult:
             raise ValueError("finished_at must not be earlier than started_at")
         if self.playlist_item_count is not None and self.playlist_item_count < 0:
             raise ValueError("playlist_item_count must not be negative")
+
+
+@dataclass(frozen=True, slots=True)
+class ArchiveParentResult:
+    """Aggregate terminal child results for one planned archive item."""
+
+    item_id: UUID
+    items: tuple[ArchiveItemResult, ...]
+
+    @property
+    def status(self) -> ArchiveStatus:
+        """Return the product status for this parent item."""
+        if not self.items:
+            return ArchiveStatus.EMPTY
+        statuses = {item.status for item in self.items}
+        if statuses == {ArchiveStatus.SKIPPED}:
+            return ArchiveStatus.SKIPPED
+        if statuses <= {ArchiveStatus.SUCCEEDED, ArchiveStatus.SKIPPED}:
+            return ArchiveStatus.SUCCEEDED
+        if len(statuses) == 1:
+            return next(iter(statuses))
+        return ArchiveStatus.PARTIAL
 
 
 @dataclass(frozen=True, slots=True)
@@ -253,6 +294,14 @@ class ArchiveJobResult:
         for item in self.items:
             counts[item.status] = counts.get(item.status, 0) + 1
         return counts
+
+    @property
+    def parent_results(self) -> tuple[ArchiveParentResult, ...]:
+        """Return child results grouped by parent item identity."""
+        grouped: dict[UUID, list[ArchiveItemResult]] = {}
+        for item in self.items:
+            grouped.setdefault(item.item_id, []).append(item)
+        return tuple(ArchiveParentResult(item_id=item_id, items=tuple(items)) for item_id, items in grouped.items())
 
     @property
     def exit_code(self) -> int:

@@ -1,6 +1,7 @@
 # Path: tests/test_domain.py
 # Brief: Verify archive request validation and job status aggregation.
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TypedDict
@@ -150,3 +151,78 @@ def test_archive_item_plan_requires_at_least_one_variant():
     """A queue item must keep at least one output selected."""
     with pytest.raises(ValueError, match="at least one"):
         ArchiveItemPlan(url="https://example.com/video", variants=())
+
+
+def test_archive_item_plan_expands_variants_with_parent_identity():
+    """Selected variants become child requests linked to their parent item."""
+    plan = ArchiveItemPlan(
+        url="https://example.com/video",
+        variants=(
+            ArchiveVariant(ArchiveMode.VIDEO, "video_720p"),
+            ArchiveVariant(ArchiveMode.AUDIO, "audio_mp3"),
+        ),
+    )
+
+    requests = plan.to_requests()
+
+    assert [request.mode for request in requests] == [ArchiveMode.VIDEO, ArchiveMode.AUDIO]
+    assert [request.item_id for request in requests] == [plan.item_id, plan.item_id]
+    assert [request.variant_id for request in requests] == [variant.variant_id for variant in plan.variants]
+
+
+def test_archive_item_plan_rejects_duplicate_variant_identity():
+    """A parent item cannot reuse one child variant identity."""
+    variant_id = ArchiveVariant(ArchiveMode.VIDEO, "video_720p").variant_id
+
+    with pytest.raises(ValueError, match="identity"):
+        ArchiveItemPlan(
+            url="https://example.com/video",
+            variants=(
+                ArchiveVariant(ArchiveMode.VIDEO, "video_720p", variant_id),
+                ArchiveVariant(ArchiveMode.AUDIO, "audio_mp3", variant_id),
+            ),
+        )
+
+
+def test_archive_job_exposes_parent_results():
+    """Child results are aggregated under their parent item identity."""
+    parent_id = ArchiveItemPlan(
+        url="https://example.com/video",
+        variants=(ArchiveVariant(ArchiveMode.VIDEO, "video_720p"),),
+    ).item_id
+    results = [
+        ArchiveItemResult(
+            url="https://example.com/video",
+            mode=ArchiveMode.VIDEO,
+            preset="video_720p",
+            status=ArchiveStatus.SUCCEEDED,
+            item_id=parent_id,
+            variant_id=ArchiveVariant(ArchiveMode.VIDEO, "video_720p").variant_id,
+            started_at=datetime(2026, 1, 1, tzinfo=UTC),
+            finished_at=datetime(2026, 1, 1, 0, 0, 1, tzinfo=UTC),
+        ),
+    ]
+
+    parent_results = ArchiveJobResult.from_items(results).parent_results
+
+    assert len(parent_results) == 1
+    assert parent_results[0].item_id == parent_id
+    assert parent_results[0].status is ArchiveStatus.SUCCEEDED
+
+
+def test_archive_parent_result_preserves_mixed_and_all_skipped_statuses():
+    """Parent aggregation distinguishes mixed outcomes from all-child skips."""
+    parent_id = ArchiveItemPlan(
+        url="https://example.com/video",
+        variants=(ArchiveVariant(ArchiveMode.VIDEO, "video_720p"),),
+    ).item_id
+    mixed = ArchiveJobResult.from_items(
+        [
+            replace(make_result(ArchiveStatus.SUCCEEDED), item_id=parent_id),
+            replace(make_result(ArchiveStatus.FAILED), item_id=parent_id),
+        ]
+    )
+    skipped = ArchiveJobResult.from_items([replace(make_result(ArchiveStatus.SKIPPED), item_id=parent_id)])
+
+    assert mixed.parent_results[0].status is ArchiveStatus.PARTIAL
+    assert skipped.parent_results[0].status is ArchiveStatus.SKIPPED

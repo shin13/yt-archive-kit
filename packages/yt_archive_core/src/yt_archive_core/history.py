@@ -53,6 +53,7 @@ class HistoryRecord(BaseModel):
     schema_version: int = HISTORY_SCHEMA_VERSION
     job_id: UUID
     item_id: UUID
+    variant_id: UUID | None = None
     attempt_id: UUID = Field(default_factory=uuid4)
     recorded_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     url: str

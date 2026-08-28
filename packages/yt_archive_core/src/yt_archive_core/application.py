@@ -115,9 +115,7 @@ class PreflightArchive:
             elif replace:
                 decisions.append(PreflightDecision(variant.variant_id, ArchiveDisposition.READY, "replace confirmed"))
             else:
-                decisions.append(
-                    PreflightDecision(variant.variant_id, ArchiveDisposition.SKIP, "already archived")
-                )
+                decisions.append(PreflightDecision(variant.variant_id, ArchiveDisposition.SKIP, "already archived"))
         return tuple(decisions)
 
 
@@ -141,6 +139,8 @@ class PreviewArchive:
                 preset=request.preset,
                 status=ArchiveStatus.SKIPPED,
                 message="preview; no download started",
+                item_id=request.item_id or uuid4(),
+                variant_id=request.variant_id,
                 started_at=now,
                 finished_at=now,
             )
@@ -161,6 +161,22 @@ class ArchiveService:
         """
         self._downloader = downloader
         self._history_store = history_store
+
+    def run_plans(
+        self, plans: list[ArchiveItemPlan], config: ArchiveConfig, job_id: UUID | None = None
+    ) -> ArchiveJobResult:
+        """Expand parent plans into child requests and execute them in order.
+
+        Args:
+            plans: Validated source items and selected output variants.
+            config: Validated runtime configuration.
+            job_id: Optional identifier for the archive job.
+
+        Returns:
+            Aggregated child results with parent and variant identities preserved.
+        """
+        requests = [request for plan in plans for request in plan.to_requests()]
+        return self.run(requests, config, job_id=job_id)
 
     def run(
         self, requests: list[ArchiveRequest], config: ArchiveConfig, job_id: UUID | None = None
@@ -208,6 +224,8 @@ class ArchiveService:
             preset=request.preset,
             status=ArchiveStatus.SKIPPED,
             message="dry-run",
+            item_id=request.item_id or uuid4(),
+            variant_id=request.variant_id,
             started_at=now,
             finished_at=now,
         )
@@ -225,6 +243,8 @@ class ArchiveService:
                     mode=request.mode,
                     preset=request.preset,
                     status=ArchiveStatus.TIMED_OUT,
+                    item_id=request.item_id or uuid4(),
+                    variant_id=request.variant_id,
                     error_code="timeout",
                     message=str(error),
                     started_at=started_at,
@@ -238,6 +258,8 @@ class ArchiveService:
                     mode=request.mode,
                     preset=request.preset,
                     status=ArchiveStatus.CANCELLED,
+                    item_id=request.item_id or uuid4(),
+                    variant_id=request.variant_id,
                     error_code="cancelled",
                     message=str(error),
                     started_at=started_at,
@@ -251,6 +273,8 @@ class ArchiveService:
                     mode=request.mode,
                     preset=request.preset,
                     status=ArchiveStatus.FAILED,
+                    item_id=request.item_id or uuid4(),
+                    variant_id=request.variant_id,
                     error_code="downloader_not_found",
                     message=str(error),
                     started_at=started_at,
@@ -368,6 +392,8 @@ class ArchiveService:
                 else diagnostic.message
             ),
             output_paths=observation.output_paths,
+            item_id=request.item_id or uuid4(),
+            variant_id=request.variant_id,
             playlist_item_count=playlist_item_count,
             started_at=started_at,
             finished_at=utc_now(),
@@ -379,6 +405,7 @@ class ArchiveService:
         return HistoryRecord(
             job_id=job_id,
             item_id=result.item_id,
+            variant_id=result.variant_id,
             attempt_id=result.attempt_id,
             url=result.url,
             mode=result.mode.value,

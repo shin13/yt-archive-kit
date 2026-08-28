@@ -336,6 +336,53 @@ def test_service_preserves_archive_skip(tmp_path: Path):
     assert store.read()[0].status == "skipped"
 
 
+def test_service_runs_plan_variants_and_preserves_child_identity(tmp_path: Path):
+    """A multi-variant plan creates one executable result per selected child."""
+    video_output = tmp_path / "video.mp4"
+    audio_output = tmp_path / "audio.mp3"
+    video_output.write_bytes(b"video")
+    audio_output.write_bytes(b"audio")
+    plan = ArchiveItemPlan(
+        url="https://example.com/video",
+        variants=(
+            ArchiveVariant(ArchiveMode.VIDEO, "video_720p"),
+            ArchiveVariant(ArchiveMode.AUDIO, "audio_mp3"),
+        ),
+    )
+    store = HistoryStore(tmp_path / "history.jsonl")
+    service = ArchiveService(
+        FakeDownloader(
+            [
+                ProcessResult(0, "", "", output_paths=(video_output,)),
+                ProcessResult(0, "", "", output_paths=(audio_output,)),
+            ]
+        ),
+        store,
+    )
+
+    result = service.run_plans([plan], make_config(tmp_path))
+
+    assert [item.mode for item in result.items] == [ArchiveMode.VIDEO, ArchiveMode.AUDIO]
+    assert [item.item_id for item in result.items] == [plan.item_id, plan.item_id]
+    assert [item.variant_id for item in result.items] == [variant.variant_id for variant in plan.variants]
+    assert [record.item_id for record in store.read()] == [plan.item_id, plan.item_id]
+    assert [record.variant_id for record in store.read()] == [variant.variant_id for variant in plan.variants]
+
+
+def test_service_plan_preserves_child_identity_for_dry_run(tmp_path: Path):
+    """Dry-run child results retain parent and variant identity without history."""
+    plan = ArchiveItemPlan(
+        url="https://example.com/video",
+        variants=(ArchiveVariant(ArchiveMode.VIDEO, "video_720p"),),
+    )
+    store = HistoryStore(tmp_path / "history.jsonl")
+
+    result = ArchiveService(FakeDownloader([]), store).run_plans([plan], make_config(tmp_path, dry_run=True))
+
+    assert result.items[0].item_id == plan.item_id
+    assert result.items[0].variant_id == plan.variants[0].variant_id
+
+
 def test_service_dry_run_does_not_persist_history(tmp_path: Path):
     """Dry-run does not invoke the downloader or create history."""
     downloader = FakeDownloader([])
