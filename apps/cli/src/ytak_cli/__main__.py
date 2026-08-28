@@ -20,7 +20,9 @@ from yt_archive_core.queue import add_urls, load_queue, save_queue
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="ytak", description="Archive video and audio URLs locally.")
-    parser.add_argument("--queue-file", type=Path, default=Path("data/queue.json"), help="Path to the local URL queue")
+    parser.add_argument(
+        "--queue-file", type=Path, default=_data_root() / "queue.json", help="Path to the local URL queue"
+    )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     add_parser = subparsers.add_parser("add", help="Add one or more URLs to the queue")
@@ -44,13 +46,23 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _data_root() -> Path:
-    """Return the platform-appropriate ytak data directory."""
+    """Return the fixed local directory for queue, history, and archive indexes."""
     override = os.environ.get("YTAK_DATA_HOME")
     if override:
         return Path(override).expanduser()
     if sys.platform == "darwin":
-        return Path.home() / "Library" / "Application Support" / "ytak"
+        return Path.home() / ".ytak"
     return Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "ytak"
+
+
+def _media_root() -> Path:
+    """Return the default root for downloaded media, separate from ytak metadata."""
+    override = os.environ.get("YTAK_MEDIA_HOME")
+    if override:
+        return Path(override).expanduser()
+    if sys.platform == "darwin":
+        return Path.home() / "Videos" / "ytak"
+    return Path.home() / "Videos" / "ytak"
 
 
 def _history_paths() -> tuple[Path, Path]:
@@ -68,7 +80,7 @@ def _archive_config(
 ) -> ArchiveConfig:
     """Build archive configuration from validated CLI options."""
     mode_name = "video" if preset == "video_720p" else "audio"
-    output_root = output or _data_root() / "archives" / mode_name
+    output_root = output or _media_root() / mode_name
     return ArchiveConfig(
         preset=preset,
         output_root=output_root,
@@ -94,8 +106,9 @@ def _print_paths(queue_file: Path) -> None:
     history_jsonl, history_markdown = _history_paths()
     print(f"data_root: {data_root}")
     print(f"queue: {queue_file.expanduser().resolve()}")
-    print(f"video_archive: {data_root / 'archives' / 'video'}")
-    print(f"audio_archive: {data_root / 'archives' / 'audio'}")
+    media_root = _media_root()
+    print(f"video_archive: {media_root / 'video'}")
+    print(f"audio_archive: {media_root / 'audio'}")
     print(f"video_archive_index: {data_root / 'archives' / 'video.txt'}")
     print(f"audio_archive_index: {data_root / 'archives' / 'audio.txt'}")
     print(f"history_jsonl: {history_jsonl}")

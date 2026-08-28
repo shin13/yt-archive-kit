@@ -59,6 +59,16 @@ def test_audio_command_contains_mp3_options():
     assert "--write-subs" not in command
 
 
+def test_output_template_groups_by_uploader_and_playlist():
+    """Both media modes use uploader and optional playlist folders."""
+    video_command = YtDlpCommandBuilder().build(make_request(), make_config())
+    audio_command = YtDlpCommandBuilder().build(make_request(ArchiveMode.AUDIO, "audio_mp3"), make_config("audio_mp3"))
+
+    expected = "/tmp/ytak/video/%(uploader)s/%(playlist_title)s/%(title)s.%(ext)s"
+    assert video_command[video_command.index("-o") + 1] == expected
+    assert audio_command[audio_command.index("-o") + 1] == expected
+
+
 def test_builder_rejects_incompatible_preset():
     """A video request cannot use an audio preset."""
     with pytest.raises(ValueError, match="incompatible"):

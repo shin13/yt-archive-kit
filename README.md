@@ -69,10 +69,10 @@ ytak clear
 macOS 預設位置：
 
 ```text
-~/Library/Application Support/ytak/archives/video/
-~/Library/Application Support/ytak/archives/audio/
-~/Library/Application Support/ytak/history.jsonl
-~/Library/Application Support/ytak/history.md
+~/Videos/ytak/video/
+~/Videos/ytak/audio/
+~/.ytak/history.jsonl
+~/.ytak/history.md
 ```
 
 想放到其他磁碟：
@@ -148,7 +148,7 @@ ytak clear
 
 `ytak paths` shows the queue, media, archive-index, and history locations. `ytak clear` clears only the pending URL queue.
 
-On macOS, data is stored under `~/Library/Application Support/ytak/`. Set `YTAK_DATA_HOME` to move it to another disk.
+On macOS, queue, archive indexes, and history are stored under `~/.ytak/`; downloaded media defaults to `~/Videos/ytak/`. Set `YTAK_DATA_HOME` for metadata or `YTAK_MEDIA_HOME` for media, or use `--output` for one archive run.
 
 Only archive content you own, public-domain content, or content you are allowed to download. Do not bypass DRM or access controls. Keep cookies and local runtime data out of Git.
 

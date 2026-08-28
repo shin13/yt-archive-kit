@@ -83,6 +83,4 @@ class YtDlpCommandBuilder:
     @staticmethod
     def _output_template(request: ArchiveRequest, config: ArchiveConfig) -> str:
         """Return a stable output template rooted under the configured directory."""
-        if request.mode is ArchiveMode.VIDEO:
-            return str(config.output_root / "%(uploader)s" / "%(title)s.%(ext)s")
-        return str(config.output_root / "%(title)s_%(uploader)s.%(ext)s")
+        return str(config.output_root / "%(uploader)s" / "%(playlist_title)s" / "%(title)s.%(ext)s")
