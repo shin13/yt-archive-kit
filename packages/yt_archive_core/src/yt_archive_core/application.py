@@ -103,14 +103,30 @@ class ArchiveService:
         succeeded = process_result.returncode == 0
         skipped = succeeded and process_result.archive_skipped
         diagnostic = None if succeeded else classify_failure(process_result.stderr, process_result.stdout, process_result.returncode)
+        output_missing = succeeded and not skipped and not process_result.output_paths
+        status = (
+            ArchiveStatus.FAILED
+            if output_missing
+            else ArchiveStatus.SKIPPED
+            if skipped
+            else ArchiveStatus.SUCCEEDED
+            if succeeded
+            else ArchiveStatus.FAILED
+        )
         return ArchiveItemResult(
             url=request.url,
             mode=request.mode,
             preset=request.preset,
-            status=ArchiveStatus.SKIPPED if skipped else ArchiveStatus.SUCCEEDED if succeeded else ArchiveStatus.FAILED,
+            status=status,
             exit_code=process_result.returncode,
-            error_code=None if diagnostic is None else diagnostic.error_code,
-            message=None if diagnostic is None else diagnostic.message,
+            error_code="output_validation_failed" if output_missing else None if diagnostic is None else diagnostic.error_code,
+            message=(
+                "Downloader reported success but produced no output file."
+                if output_missing
+                else None
+                if diagnostic is None
+                else diagnostic.message
+            ),
             output_paths=process_result.output_paths,
             started_at=started_at,
             finished_at=utc_now(),

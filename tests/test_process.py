@@ -109,6 +109,25 @@ def test_downloader_reports_updated_output_paths(tmp_path: Path):
     assert result.output_paths == (config.output_root / "result.mp4",)
 
 
+def test_downloader_ignores_empty_output_files(tmp_path: Path):
+    """Empty output files do not count as valid archive outputs."""
+    config = make_config(tmp_path)
+    config.output_root.mkdir(parents=True)
+
+    class EmptyRunner(FakeRunner):
+        """Create an empty output file."""
+
+        def run(self, command: list[str], timeout_seconds: float | None = None, cwd: Path | None = None) -> ProcessResult:
+            """Write an empty file below the working directory."""
+            assert cwd is not None
+            (cwd / "empty.mp4").touch()
+            return ProcessResult(returncode=0, stdout="ok", stderr="")
+
+    result = YtDlpDownloader(runner=EmptyRunner()).download(make_request(), config)
+
+    assert result.output_paths == ()
+
+
 def test_subprocess_runner_translates_timeout(monkeypatch):
     """The subprocess adapter exposes a domain-neutral timeout error."""
     def raise_timeout(*args, **kwargs):

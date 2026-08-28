@@ -45,7 +45,9 @@ def make_config(tmp_path: Path, dry_run: bool = False) -> ArchiveConfig:
 
 def test_service_runs_sequentially_and_persists_each_result(tmp_path: Path):
     """Each process result becomes an item result and history record."""
-    downloader = FakeDownloader([ProcessResult(0, "", ""), ProcessResult(1, "", "failed")])
+    output_path = tmp_path / "video.mp4"
+    output_path.write_bytes(b"video")
+    downloader = FakeDownloader([ProcessResult(0, "", "", (output_path,)), ProcessResult(1, "", "failed")])
     store = HistoryStore(tmp_path / "history.jsonl", tmp_path / "history.md")
     service = ArchiveService(downloader, store)
 
@@ -79,6 +81,18 @@ def test_service_classifies_authentication_failure(tmp_path: Path):
     result = service.run([make_request()], make_config(tmp_path))
 
     assert result.items[0].error_code == "authentication_required"
+
+
+def test_service_rejects_success_without_output(tmp_path: Path):
+    """A zero exit code without an output file is not a successful archive."""
+    store = HistoryStore(tmp_path / "history.jsonl")
+    service = ArchiveService(FakeDownloader([ProcessResult(0, "", "")]), store)
+
+    result = service.run([make_request()], make_config(tmp_path))
+
+    assert result.items[0].status is ArchiveStatus.FAILED
+    assert result.items[0].error_code == "output_validation_failed"
+    assert store.read()[0].error_code == "output_validation_failed"
 
 
 def test_service_preserves_archive_skip(tmp_path: Path):
