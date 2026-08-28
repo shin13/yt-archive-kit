@@ -152,7 +152,7 @@ def test_preflight_marks_archived_variants_for_replacement():
     decisions = PreflightArchive(FakePresence({"video_720p"})).run(plan)
 
     assert [decision.disposition for decision in decisions] == [
-        ArchiveDisposition.REPLACE_REQUIRED,
+        ArchiveDisposition.SKIP,
         ArchiveDisposition.READY,
     ]
 

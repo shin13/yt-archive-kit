@@ -47,7 +47,6 @@ class ArchiveDisposition(StrEnum):
 
     READY = "ready"
     SKIP = "skip"
-    REPLACE_REQUIRED = "replace_required"
 
 
 TERMINAL_STATUSES = frozenset(

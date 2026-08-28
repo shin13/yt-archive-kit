@@ -116,7 +116,7 @@ class PreflightArchive:
                 decisions.append(PreflightDecision(variant.variant_id, ArchiveDisposition.READY, "replace confirmed"))
             else:
                 decisions.append(
-                    PreflightDecision(variant.variant_id, ArchiveDisposition.REPLACE_REQUIRED, "already archived")
+                    PreflightDecision(variant.variant_id, ArchiveDisposition.SKIP, "already archived")
                 )
         return tuple(decisions)
 
