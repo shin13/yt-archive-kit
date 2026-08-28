@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Literal, Protocol
 
 from yt_archive_core.config import ArchiveConfig
-from yt_archive_core.domain import ArchiveRequest
+from yt_archive_core.domain import ArchiveRequest, MediaMetadata
 
 ProcessEvent = Literal["started", "completed", "skipped"]
 
@@ -49,6 +49,35 @@ class ProcessTimeoutError(TimeoutError):
 
 class ProcessCancelledError(Exception):
     """Indicate that execution was interrupted by cancellation."""
+
+
+class MetadataInspectionError(RuntimeError):
+    """Indicate that an adapter could not resolve URL metadata."""
+
+    def __init__(self, error_code: str, message: str) -> None:
+        """Initialize an inspection failure with stable user-facing details."""
+        super().__init__(message)
+        self.error_code = error_code
+        self.message = message
+
+
+class MetadataInspectorPort(Protocol):
+    """Resolve source metadata without owning archive policy."""
+
+    def inspect(self, url: str, timeout_seconds: float | None = None) -> MediaMetadata:
+        """Inspect one URL and return metadata needed by the preview.
+
+        Args:
+            url: HTTP(S) source URL.
+            timeout_seconds: Optional inspection timeout.
+
+        Returns:
+            Resolved media metadata.
+
+        Raises:
+            MetadataInspectionError: If the source cannot be inspected.
+        """
+        ...
 
 
 class ProcessRunnerPort(Protocol):

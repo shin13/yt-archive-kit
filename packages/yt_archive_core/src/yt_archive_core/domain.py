@@ -111,7 +111,8 @@ class InspectionResult:
 
     def __post_init__(self) -> None:
         """Ensure success and failure contain the appropriate payload."""
-        ArchiveRequest(url=self.url, mode=ArchiveMode.VIDEO, preset="video_720p")
+        if not self.url.strip():
+            raise ValueError("url must not be blank")
         if self.status is InspectionStatus.SUCCEEDED and self.metadata is None:
             raise ValueError("successful inspection requires metadata")
         if self.status is InspectionStatus.FAILED and self.metadata is not None:

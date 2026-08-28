@@ -10,11 +10,22 @@ from typing import cast
 from uuid import UUID, uuid4
 
 from yt_archive_core.config import ArchiveConfig
-from yt_archive_core.domain import ArchiveItemResult, ArchiveJobResult, ArchiveRequest, ArchiveStatus, utc_now
+from yt_archive_core.domain import (
+    ArchiveItemResult,
+    ArchiveJobResult,
+    ArchiveMode,
+    ArchiveRequest,
+    ArchiveStatus,
+    InspectionResult,
+    InspectionStatus,
+    utc_now,
+)
 from yt_archive_core.history import HistoryRecord, HistoryStore, TerminalStatus
 from yt_archive_core.infrastructure.diagnostics import classify_failure
 from yt_archive_core.ports import (
     DownloaderPort,
+    MetadataInspectionError,
+    MetadataInspectorPort,
     ProcessCancelledError,
     ProcessItemResult,
     ProcessResult,
@@ -29,6 +40,51 @@ class ArchiveHistoryError(RuntimeError):
         """Initialize the error with the completed portion of a job."""
         super().__init__(message)
         self.partial_result = partial_result
+
+
+class InspectUrl:
+    """Validate and inspect one URL for a user-facing archive preview."""
+
+    def __init__(self, inspector: MetadataInspectorPort) -> None:
+        """Initialize the use case with a metadata adapter."""
+        self._inspector = inspector
+
+    def run(self, url: str, timeout_seconds: float | None = None) -> InspectionResult:
+        """Return a structured inspection outcome without persisting history.
+
+        Args:
+            url: HTTP(S) source URL.
+            timeout_seconds: Optional inspection timeout.
+
+        Returns:
+            A successful metadata result or an actionable failure result.
+        """
+        try:
+            request = ArchiveRequest(url=url, mode=ArchiveMode.VIDEO, preset="video_720p")
+        except ValueError as error:
+            return InspectionResult(
+                url=url,
+                status=InspectionStatus.FAILED,
+                error_code="invalid_request",
+                message=str(error),
+            )
+        try:
+            metadata = self._inspector.inspect(request.url, timeout_seconds)
+        except MetadataInspectionError as error:
+            return InspectionResult(
+                url=request.url,
+                status=InspectionStatus.FAILED,
+                error_code=error.error_code,
+                message=error.message,
+            )
+        except (FileNotFoundError, TimeoutError) as error:
+            return InspectionResult(
+                url=request.url,
+                status=InspectionStatus.FAILED,
+                error_code="inspection_unavailable",
+                message=str(error),
+            )
+        return InspectionResult(url=request.url, status=InspectionStatus.SUCCEEDED, metadata=metadata)
 
 
 class ArchiveService:

@@ -5,11 +5,33 @@ from collections.abc import Iterable
 from pathlib import Path
 
 import pytest
-from yt_archive_core.application import ArchiveHistoryError, ArchiveService
+from yt_archive_core.application import ArchiveHistoryError, ArchiveService, InspectUrl
 from yt_archive_core.config import ArchiveConfig
-from yt_archive_core.domain import ArchiveMode, ArchiveRequest, ArchiveStatus
+from yt_archive_core.domain import ArchiveMode, ArchiveRequest, ArchiveStatus, InspectionStatus, MediaMetadata
 from yt_archive_core.history import HistoryStore
-from yt_archive_core.ports import ProcessCancelledError, ProcessItemResult, ProcessResult, ProcessTimeoutError
+from yt_archive_core.ports import (
+    MetadataInspectionError,
+    ProcessCancelledError,
+    ProcessItemResult,
+    ProcessResult,
+    ProcessTimeoutError,
+)
+
+
+class FakeInspector:
+    """Return configured metadata or raise a deterministic adapter error."""
+
+    def __init__(self, outcome: MediaMetadata | Exception) -> None:
+        """Store the inspection outcome."""
+        self.outcome = outcome
+        self.calls: list[tuple[str, float | None]] = []
+
+    def inspect(self, url: str, timeout_seconds: float | None = None) -> MediaMetadata:
+        """Record the request and return or raise its configured outcome."""
+        self.calls.append((url, timeout_seconds))
+        if isinstance(self.outcome, Exception):
+            raise self.outcome
+        return self.outcome
 
 
 class FakeDownloader:
@@ -60,6 +82,40 @@ def test_service_runs_sequentially_and_persists_each_result(tmp_path: Path):
     assert downloader.calls == ["https://example.com/video", "https://example.com/other"]
     assert len(store.read()) == 2
     assert store.read()[1].error_code == "process_failed"
+
+
+def test_inspect_url_returns_metadata_from_port():
+    """Inspect use case maps adapter metadata into a successful result."""
+    inspector = FakeInspector(MediaMetadata(title="Example", channel="Channel"))
+
+    result = InspectUrl(inspector).run("https://example.com/video", timeout_seconds=10)
+
+    assert result.status is InspectionStatus.SUCCEEDED
+    assert result.metadata is not None
+    assert result.metadata.title == "Example"
+    assert inspector.calls == [("https://example.com/video", 10)]
+
+
+def test_inspect_url_returns_actionable_failure_without_calling_port_for_invalid_url():
+    """Invalid input fails before an external inspector is invoked."""
+    inspector = FakeInspector(MediaMetadata(title="Unused", channel="Unused"))
+
+    result = InspectUrl(inspector).run("not-a-url")
+
+    assert result.status is InspectionStatus.FAILED
+    assert result.error_code == "invalid_request"
+    assert inspector.calls == []
+
+
+def test_inspect_url_preserves_adapter_error_code():
+    """Adapter failures remain machine-readable and do not create metadata."""
+    inspector = FakeInspector(MetadataInspectionError("authentication_required", "Sign-in required"))
+
+    result = InspectUrl(inspector).run("https://example.com/video")
+
+    assert result.status is InspectionStatus.FAILED
+    assert result.error_code == "authentication_required"
+    assert result.metadata is None
 
 
 def test_service_maps_timeout_to_terminal_result_and_history(tmp_path: Path):
