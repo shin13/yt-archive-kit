@@ -8,7 +8,7 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-from yt_archive_core.ports import ProcessResult, ProcessTimeoutError
+from yt_archive_core.ports import ProcessCancelledError, ProcessResult, ProcessTimeoutError
 
 
 class SubprocessRunner:
@@ -40,4 +40,6 @@ class SubprocessRunner:
             )
         except subprocess.TimeoutExpired as error:
             raise ProcessTimeoutError(f"process timed out after {timeout_seconds} seconds") from error
+        except KeyboardInterrupt as error:
+            raise ProcessCancelledError("process cancelled by user") from error
         return ProcessResult(completed.returncode, completed.stdout, completed.stderr)

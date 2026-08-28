@@ -44,6 +44,10 @@ class ProcessTimeoutError(TimeoutError):
     """Indicate that an external process exceeded its timeout."""
 
 
+class ProcessCancelledError(Exception):
+    """Indicate that execution was interrupted by cancellation."""
+
+
 class ProcessRunnerPort(Protocol):
     """Run an argument list without shell interpretation."""
 
@@ -61,6 +65,7 @@ class ProcessRunnerPort(Protocol):
         Raises:
             FileNotFoundError: If the executable is unavailable.
             ProcessTimeoutError: If the process exceeds the timeout.
+            ProcessCancelledError: If execution is cancelled.
         """
         ...
 

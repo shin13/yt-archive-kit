@@ -8,7 +8,7 @@ from yt_archive_core.application import ArchiveService
 from yt_archive_core.config import ArchiveConfig
 from yt_archive_core.domain import ArchiveMode, ArchiveRequest, ArchiveStatus
 from yt_archive_core.history import HistoryStore
-from yt_archive_core.ports import ProcessItemResult, ProcessResult, ProcessTimeoutError
+from yt_archive_core.ports import ProcessCancelledError, ProcessItemResult, ProcessResult, ProcessTimeoutError
 
 
 class FakeDownloader:
@@ -71,6 +71,18 @@ def test_service_maps_timeout_to_terminal_result_and_history(tmp_path: Path):
     assert result.items[0].status is ArchiveStatus.TIMED_OUT
     assert result.items[0].error_code == "timeout"
     assert store.read()[0].status == "timed_out"
+
+
+def test_service_maps_cancellation_to_terminal_result_and_history(tmp_path: Path):
+    """Cancellation is persisted distinctly from timeout and failure."""
+    store = HistoryStore(tmp_path / "history.jsonl")
+    service = ArchiveService(FakeDownloader([ProcessCancelledError("cancelled")]), store)
+
+    result = service.run([make_request()], make_config(tmp_path))
+
+    assert result.items[0].status is ArchiveStatus.CANCELLED
+    assert result.items[0].error_code == "cancelled"
+    assert store.read()[0].status == "cancelled"
 
 
 def test_service_classifies_authentication_failure(tmp_path: Path):

@@ -13,7 +13,13 @@ from yt_archive_core.config import ArchiveConfig
 from yt_archive_core.domain import ArchiveItemResult, ArchiveJobResult, ArchiveRequest, ArchiveStatus, utc_now
 from yt_archive_core.history import HistoryRecord, HistoryStore, TerminalStatus
 from yt_archive_core.infrastructure.diagnostics import classify_failure
-from yt_archive_core.ports import DownloaderPort, ProcessItemResult, ProcessResult, ProcessTimeoutError
+from yt_archive_core.ports import (
+    DownloaderPort,
+    ProcessCancelledError,
+    ProcessItemResult,
+    ProcessResult,
+    ProcessTimeoutError,
+)
 
 
 class ArchiveService:
@@ -82,6 +88,19 @@ class ArchiveService:
                     preset=request.preset,
                     status=ArchiveStatus.TIMED_OUT,
                     error_code="timeout",
+                    message=str(error),
+                    started_at=started_at,
+                    finished_at=utc_now(),
+                )
+            ]
+        except ProcessCancelledError as error:
+            return [
+                ArchiveItemResult(
+                    url=request.url,
+                    mode=request.mode,
+                    preset=request.preset,
+                    status=ArchiveStatus.CANCELLED,
+                    error_code="cancelled",
                     message=str(error),
                     started_at=started_at,
                     finished_at=utc_now(),

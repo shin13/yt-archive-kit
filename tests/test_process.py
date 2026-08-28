@@ -172,3 +172,13 @@ def test_subprocess_runner_translates_timeout(monkeypatch):
     monkeypatch.setattr("subprocess.run", raise_timeout)
     with pytest.raises(TimeoutError, match="timed out"):
         SubprocessRunner().run(["yt-dlp"], timeout_seconds=2)
+
+
+def test_subprocess_runner_translates_keyboard_interrupt(monkeypatch):
+    """User interruption becomes a cancellation port error."""
+    def raise_interrupt(*args, **kwargs):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("subprocess.run", raise_interrupt)
+    with pytest.raises(Exception, match="cancelled"):
+        SubprocessRunner().run(["yt-dlp"])
