@@ -47,17 +47,22 @@ class YtDlpDownloader:
         if config.dry_run:
             return ProcessResult(returncode=0, stdout="", stderr="")
         config.output_root.mkdir(parents=True, exist_ok=True)
-        before = _files_under(config.output_root)
+        before = _file_snapshot(config.output_root)
         result = self._runner.run(command, timeout_seconds=config.timeout_seconds, cwd=config.output_root)
+        after = _file_snapshot(config.output_root)
         return ProcessResult(
             result.returncode,
             result.stdout,
             result.stderr,
-            tuple(sorted(_files_under(config.output_root) - before)),
+            tuple(sorted(path for path, signature in after.items() if before.get(path) != signature)),
             is_archive_skipped(result.stdout, result.stderr),
         )
 
 
-def _files_under(root: Path) -> set[Path]:
-    """Return regular files below an output root."""
-    return {path for path in root.rglob("*") if path.is_file() and not path.is_symlink()}
+def _file_snapshot(root: Path) -> dict[Path, tuple[int, int]]:
+    """Return regular file size and nanosecond mtime below an output root."""
+    return {
+        path: (path.stat().st_size, path.stat().st_mtime_ns)
+        for path in root.rglob("*")
+        if path.is_file() and not path.is_symlink()
+    }

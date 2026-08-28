@@ -35,6 +35,16 @@ class WritingRunner(FakeRunner):
         return ProcessResult(returncode=0, stdout="ok", stderr="")
 
 
+class UpdatingRunner(FakeRunner):
+    """Update an existing fake output file."""
+
+    def run(self, command: list[str], timeout_seconds: float | None = None, cwd: Path | None = None) -> ProcessResult:
+        """Change an existing file below the working directory."""
+        assert cwd is not None
+        (cwd / "result.mp4").write_bytes(b"updated")
+        return ProcessResult(returncode=0, stdout="ok", stderr="")
+
+
 def make_request() -> ArchiveRequest:
     """Build a valid request for adapter tests."""
     return ArchiveRequest("https://example.com/video", ArchiveMode.VIDEO, "video_720p")
@@ -84,6 +94,17 @@ def test_downloader_reports_new_output_paths(tmp_path: Path):
     """New files below output root are returned with the process result."""
     config = make_config(tmp_path)
     result = YtDlpDownloader(runner=WritingRunner()).download(make_request(), config)
+
+    assert result.output_paths == (config.output_root / "result.mp4",)
+
+
+def test_downloader_reports_updated_output_paths(tmp_path: Path):
+    """Updated files are included in output paths."""
+    config = make_config(tmp_path)
+    config.output_root.mkdir(parents=True)
+    (config.output_root / "result.mp4").write_bytes(b"old")
+
+    result = YtDlpDownloader(runner=UpdatingRunner()).download(make_request(), config)
 
     assert result.output_paths == (config.output_root / "result.mp4",)
 
