@@ -1,12 +1,11 @@
 # macOS app
 
-This directory contains a minimal native SwiftUI prototype using the same core contract as the CLI.
-The current prototype is intentionally mock-only: it does not contact the network or download media.
+This directory contains a minimal native SwiftUI app using the same core contract as the CLI.
+Metadata inspection is connected through the local `ytak-bridge`; archive execution remains prototype-only.
 
 The first product direction is a compact normal main-window app rather than a menu bar utility. The
-prototype supports one URL per Add action, queue preview, mock title/channel/playlist metadata,
-per-item output selection, independent media-folder controls, light/dark/system appearance, and mock
-archive status transitions.
+The app supports one URL per Add action, metadata inspection, queue preview, per-item output selection,
+independent media-folder controls, light/dark/system appearance, and prototype archive status transitions.
 
 Product decisions currently represented in the prototype:
 
@@ -25,9 +24,12 @@ Product decisions currently represented in the prototype:
   duplicated Swift-side parsing.
 - Preview confirms resolved metadata and selected output variants; Archive performs the actual download.
 
-This prototype remains intentionally mock-only. Existing-file checks, skip/replace policy, and the
-production fan-out of a single item into independent audio/video archive jobs belong to the core
-integration stage.
+Archive execution is still prototype-only. Existing-file checks, skip/replace policy, and the production
+fan-out of a single item into independent audio/video archive jobs belong to the next core integration stage.
+
+For fixture-only UI testing, launch with `YTAK_BRIDGE_FIXTURE=1`; this avoids network access and returns
+explicit fixture metadata. Without that environment variable, the app invokes the production yt-dlp
+metadata inspector through `ytak-bridge`.
 
 Packaging and dependency strategy remain open: development may use the Python workspace, while a release
 must provide a self-contained and signed distribution without requiring users to install `uv`.

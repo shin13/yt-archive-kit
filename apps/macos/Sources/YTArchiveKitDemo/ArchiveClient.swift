@@ -133,18 +133,15 @@ struct BridgeArchiveClient: ArchiveClient {
                     : nil
             )
         )
-        let requestData = try JSONEncoder().encode(request)
-        requestData.withUnsafeBytes { buffer in
-            input.fileHandleForWriting.write(Data(buffer))
-        }
-        input.fileHandleForWriting.write(Data([10]))
-        try input.fileHandleForWriting.close()
-
         do {
             try process.run()
         } catch {
             throw ArchiveClientError.bridgeUnavailable("Unable to start ytak-bridge: \(error.localizedDescription)")
         }
+        let requestData = try JSONEncoder().encode(request)
+        input.fileHandleForWriting.write(requestData)
+        input.fileHandleForWriting.write(Data([10]))
+        try input.fileHandleForWriting.close()
 
         let deadline = Date().addingTimeInterval(timeout)
         while process.isRunning && Date() < deadline {

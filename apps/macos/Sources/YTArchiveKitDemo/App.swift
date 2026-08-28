@@ -16,13 +16,14 @@ struct YTArchiveKitDemoApp: App {
 }
 
 struct QueueItem: Identifiable {
-    let id = UUID()
+    let id: UUID
     let url: String
-    let title: String
-    let channel: String
-    let playlist: String?
+    var title: String
+    var channel: String
+    var playlist: String?
     var presets: Set<Preset>
     var status: ItemStatus = .queued
+    var errorMessage: String?
 
     func destination(root: String) -> String {
         let base = "\(root)/\(channel)"
@@ -35,22 +36,28 @@ struct QueueItem: Identifiable {
 
 enum ItemStatus: String {
     case queued = "Queued"
+    case inspecting = "Inspecting…"
     case archiving = "Archiving…"
     case completed = "Completed"
+    case failed = "Inspection failed"
 
     var icon: String {
         switch self {
         case .queued: return "circle"
+        case .inspecting: return "arrow.triangle.2.circlepath"
         case .archiving: return "arrow.down.circle"
         case .completed: return "checkmark.circle.fill"
+        case .failed: return "exclamationmark.triangle.fill"
         }
     }
 
     var tint: Color {
         switch self {
         case .queued: return .secondary
+        case .inspecting: return .blue
         case .archiving: return .orange
         case .completed: return .green
+        case .failed: return .red
         }
     }
 }
@@ -117,6 +124,7 @@ struct ContentView: View {
     @State private var showingPreview = false
     @State private var showingAbout = false
     @FocusState private var isURLFieldFocused: Bool
+    private let archiveClient = BridgeArchiveClient()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -197,7 +205,7 @@ struct ContentView: View {
                     .keyboardShortcut(.defaultAction)
                     .disabled(urlText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
-            Text("Paste reads the current clipboard. Add shows a mock title and channel preview.")
+            Text("Paste reads the current clipboard. Add inspects metadata before queuing the item.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -306,7 +314,7 @@ struct ContentView: View {
                 .disabled(queue.isEmpty)
                 Button("Archive", action: runMockArchive)
                     .buttonStyle(.borderedProminent)
-                    .disabled(queue.isEmpty || queue.contains(where: { $0.status == .archiving }))
+                    .disabled(queue.isEmpty || queue.contains(where: { $0.status == .archiving || $0.status == .inspecting }))
             }
             .padding(.top, 8)
         }
@@ -338,17 +346,36 @@ struct ContentView: View {
     private func addURL() {
         let trimmed = urlText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        let isPlaylist = trimmed.contains("list=")
+        let itemID = UUID()
         queue.append(
             QueueItem(
+                id: itemID,
                 url: trimmed,
-                title: isPlaylist ? "Sample Playlist" : "Sample Video Title",
-                channel: "Sample Channel",
-                playlist: isPlaylist ? "Sample Playlist" : nil,
-                presets: [.video]
+                title: "Inspecting…",
+                channel: "Resolving metadata…",
+                playlist: nil,
+                presets: [.video],
+                status: .inspecting
             )
         )
         urlText = ""
+        Task { @MainActor in
+            do {
+                let metadata = try await archiveClient.inspect(url: trimmed)
+                guard let index = queue.firstIndex(where: { $0.id == itemID }) else { return }
+                queue[index].title = metadata.title
+                queue[index].channel = metadata.channel
+                queue[index].playlist = metadata.playlist
+                queue[index].status = .queued
+                queue[index].errorMessage = nil
+            } catch {
+                guard let index = queue.firstIndex(where: { $0.id == itemID }) else { return }
+                queue[index].title = "Inspection failed"
+                queue[index].channel = error.localizedDescription
+                queue[index].status = .failed
+                queue[index].errorMessage = error.localizedDescription
+            }
+        }
     }
 
     private func chooseOutputFolder(for preset: Preset) {
@@ -445,7 +472,7 @@ struct AboutView: View {
                 .foregroundStyle(Color(red: 1, green: 0.05, blue: 0.05))
             Text("YT Archive Kit")
                 .font(.title2.weight(.semibold))
-            Text("A simple local-first archive tool.\nThis is an interactive product mockup.")
+            Text("A simple local-first archive tool.\nArchive execution remains in prototype mode.")
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
             Button("Close") { dismiss() }
