@@ -35,6 +35,13 @@ class ArchiveStatus(StrEnum):
     EMPTY = "empty"
 
 
+class InspectionStatus(StrEnum):
+    """Terminal statuses for URL metadata inspection."""
+
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+
+
 TERMINAL_STATUSES = frozenset(
     {
         ArchiveStatus.SUCCEEDED,
@@ -71,6 +78,76 @@ class ArchiveRequest:
             raise ValueError("url must use an HTTP(S) scheme and include a host")
         if not self.preset.strip():
             raise ValueError("preset must not be blank")
+
+
+@dataclass(frozen=True, slots=True)
+class MediaMetadata:
+    """Metadata resolved from one source URL."""
+
+    title: str
+    channel: str
+    playlist: str | None = None
+    playlist_item_count: int | None = None
+
+    def __post_init__(self) -> None:
+        """Validate metadata required for a user-facing preview."""
+        if not self.title.strip():
+            raise ValueError("title must not be blank")
+        if not self.channel.strip():
+            raise ValueError("channel must not be blank")
+        if self.playlist_item_count is not None and self.playlist_item_count < 0:
+            raise ValueError("playlist_item_count must not be negative")
+
+
+@dataclass(frozen=True, slots=True)
+class InspectionResult:
+    """Represent the result of inspecting one source URL."""
+
+    url: str
+    status: InspectionStatus
+    metadata: MediaMetadata | None = None
+    error_code: str | None = None
+    message: str | None = None
+
+    def __post_init__(self) -> None:
+        """Ensure success and failure contain the appropriate payload."""
+        ArchiveRequest(url=self.url, mode=ArchiveMode.VIDEO, preset="video_720p")
+        if self.status is InspectionStatus.SUCCEEDED and self.metadata is None:
+            raise ValueError("successful inspection requires metadata")
+        if self.status is InspectionStatus.FAILED and self.metadata is not None:
+            raise ValueError("failed inspection must not contain metadata")
+
+
+@dataclass(frozen=True, slots=True)
+class ArchiveVariant:
+    """Describe one selected output variant of an archive item."""
+
+    mode: ArchiveMode
+    preset: str
+    variant_id: UUID = field(default_factory=uuid4)
+
+    def __post_init__(self) -> None:
+        """Validate the variant's stable output identity."""
+        if not self.preset.strip():
+            raise ValueError("preset must not be blank")
+
+
+@dataclass(frozen=True, slots=True)
+class ArchiveItemPlan:
+    """Describe one source item and its selected output variants."""
+
+    url: str
+    variants: tuple[ArchiveVariant, ...]
+    item_id: UUID = field(default_factory=uuid4)
+
+    def __post_init__(self) -> None:
+        """Validate URL identity and prevent ambiguous variant selection."""
+        ArchiveRequest(url=self.url, mode=ArchiveMode.VIDEO, preset="video_720p")
+        if not self.variants:
+            raise ValueError("item plan requires at least one variant")
+        keys = [(variant.mode, variant.preset) for variant in self.variants]
+        if len(keys) != len(set(keys)):
+            raise ValueError("item plan variants must be unique")
 
 
 @dataclass(frozen=True, slots=True)

@@ -6,7 +6,18 @@ from pathlib import Path
 from typing import TypedDict
 
 import pytest
-from yt_archive_core.domain import ArchiveItemResult, ArchiveJobResult, ArchiveMode, ArchiveRequest, ArchiveStatus
+from yt_archive_core.domain import (
+    ArchiveItemPlan,
+    ArchiveItemResult,
+    ArchiveJobResult,
+    ArchiveMode,
+    ArchiveRequest,
+    ArchiveStatus,
+    ArchiveVariant,
+    InspectionResult,
+    InspectionStatus,
+    MediaMetadata,
+)
 
 
 class RequestKwargs(TypedDict, total=False):
@@ -109,3 +120,33 @@ def test_item_result_rejects_negative_playlist_count():
             finished_at=started_at + timedelta(seconds=1),
             playlist_item_count=-1,
         )
+
+
+def test_inspection_result_contains_resolved_media_metadata():
+    """A successful inspection exposes metadata needed by the macOS preview."""
+    result = InspectionResult(
+        url="https://example.com/video",
+        status=InspectionStatus.SUCCEEDED,
+        metadata=MediaMetadata(title="Example", channel="Channel"),
+    )
+
+    assert result.metadata.title == "Example"
+    assert result.metadata.channel == "Channel"
+    assert result.status is InspectionStatus.SUCCEEDED
+
+
+def test_archive_item_plan_requires_unique_selected_variants():
+    """A queue item cannot contain duplicate output variants."""
+    video = ArchiveVariant(mode=ArchiveMode.VIDEO, preset="video_720p")
+
+    with pytest.raises(ValueError, match="unique"):
+        ArchiveItemPlan(
+            url="https://example.com/video",
+            variants=(video, video),
+        )
+
+
+def test_archive_item_plan_requires_at_least_one_variant():
+    """A queue item must keep at least one output selected."""
+    with pytest.raises(ValueError, match="at least one"):
+        ArchiveItemPlan(url="https://example.com/video", variants=())
