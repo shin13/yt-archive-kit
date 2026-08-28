@@ -4,7 +4,8 @@
 from collections.abc import Iterable
 from pathlib import Path
 
-from yt_archive_core.application import ArchiveService
+import pytest
+from yt_archive_core.application import ArchiveHistoryError, ArchiveService
 from yt_archive_core.config import ArchiveConfig
 from yt_archive_core.domain import ArchiveMode, ArchiveRequest, ArchiveStatus
 from yt_archive_core.history import HistoryStore
@@ -188,3 +189,27 @@ def test_service_dry_run_does_not_persist_history(tmp_path: Path):
     assert result.items[0].message == "dry-run"
     assert downloader.calls == []
     assert store.read() == []
+
+
+def test_service_preserves_partial_result_when_history_write_fails(tmp_path: Path):
+    """History failure exposes completed results for operational reporting."""
+    output_path = tmp_path / "result.mp4"
+    output_path.write_bytes(b"result")
+
+    class BrokenHistoryStore:
+        """Fail history persistence deterministically."""
+
+        def append(self, record):
+            """Raise a simulated storage error."""
+            raise OSError("history unavailable")
+
+    service = ArchiveService(
+        FakeDownloader([ProcessResult(0, "", "", output_paths=(output_path,))]),
+        BrokenHistoryStore(),
+    )
+
+    with pytest.raises(ArchiveHistoryError) as caught:
+        service.run([make_request()], make_config(tmp_path))
+
+    assert len(caught.value.partial_result.items) == 1
+    assert caught.value.partial_result.items[0].status is ArchiveStatus.SUCCEEDED

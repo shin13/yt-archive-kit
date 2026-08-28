@@ -22,6 +22,15 @@ from yt_archive_core.ports import (
 )
 
 
+class ArchiveHistoryError(RuntimeError):
+    """Report history persistence failure without losing completed results."""
+
+    def __init__(self, message: str, partial_result: ArchiveJobResult) -> None:
+        """Initialize the error with the completed portion of a job."""
+        super().__init__(message)
+        self.partial_result = partial_result
+
+
 class ArchiveService:
     """Run archive requests sequentially and persist their terminal outcomes."""
 
@@ -57,7 +66,11 @@ class ArchiveService:
             item_results = self._run_one(request, config)
             results.extend(item_results)
             for result in item_results:
-                self._history_store.append(self._to_history_record(result, resolved_job_id))
+                try:
+                    self._history_store.append(self._to_history_record(result, resolved_job_id))
+                except (OSError, ValueError) as error:
+                    partial_result = ArchiveJobResult(job_id=resolved_job_id, items=tuple(results))
+                    raise ArchiveHistoryError(str(error), partial_result) from error
         return ArchiveJobResult(job_id=resolved_job_id, items=tuple(results))
 
     @staticmethod

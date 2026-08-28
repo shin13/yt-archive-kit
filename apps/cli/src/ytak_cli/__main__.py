@@ -10,7 +10,7 @@ import os
 import sys
 from pathlib import Path
 
-from yt_archive_core.application import ArchiveService
+from yt_archive_core.application import ArchiveHistoryError, ArchiveService
 from yt_archive_core.config import ArchiveConfig, PresetName
 from yt_archive_core.domain import ArchiveJobResult, ArchiveMode, ArchiveRequest
 from yt_archive_core.history import HistoryStore, records_as_json, render_markdown
@@ -122,6 +122,10 @@ def main(argv: list[str] | None = None) -> int:
                     raise ValueError(f"queue item {index} is invalid: {error}") from error
             jsonl_path, markdown_path = _history_paths()
             result = ArchiveService(YtDlpDownloader(), HistoryStore(jsonl_path, markdown_path)).run(requests, config)
+        except ArchiveHistoryError as error:
+            _print_archive_summary(error.partial_result)
+            print(f"Error: history persistence failed: {error}", file=sys.stderr)
+            return 2
         except (OSError, ValueError) as error:
             print(f"Error: {error}", file=sys.stderr)
             return 2
