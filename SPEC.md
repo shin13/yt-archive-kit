@@ -263,7 +263,7 @@ unknown
 
 ### Storage
 
-- 歷史資料位於 platform user data directory，不位於 repository source tree。
+- 歷史資料位於固定的 local metadata directory，不位於 repository source tree；macOS 預設為 `~/.ytak/`。
 - machine-readable history 使用 append-only JSONL；每行代表一個已結束的 item attempt。
 - human-readable history 使用 Markdown，由相同的 structured result 產生。
 - 兩種格式都必須記錄同一個 `job_id` 與 `item_id`，不可各自產生不一致的 identifier。
@@ -460,6 +460,22 @@ uv run ruff check .
 - migration notes
 - CI
 - license 決策
+
+### macOS prototype design baseline
+
+目前 macOS SwiftUI prototype 的 review 基準如下；這些是 presentation/interaction decisions，
+不改變 core contract：
+
+- 使用 compact normal window；最小內容尺寸約為 680 × 460，主要元件在最小尺寸也應完整顯示。
+- Add 區域使用單行 URL TextField，每次 Add 接受一個 URL；啟動後自動 focus，保留 macOS 原生
+  cut/copy/paste/delete 鍵盤操作。
+- Queue 使用固定高度的 compact horizontal rows，新增項目不應推動 Archive settings 的位置。
+- Queue item 預設選擇 Video，並可個別選擇 Audio、Video 或兩者；不得讓 item 變成零輸出。
+- Archive settings 顯示獨立的 Video 與 Audio storage path，各自提供 Choose… 與 Open。
+- Appearance 使用 icon cycle（System → Light → Dark），預設 System，不使用下拉選單。
+- Preview 提供固定可見的 Close action，不呈現 history 或 Destination summary row。
+- prototype 只模擬 metadata、queue 與 status；實際 already-archived 判斷、skip/replace policy、
+  以及同一 item 的 audio/video job fan-out 必須由 core integration 實作。
 
 ### Phase 5：後續 adapter
 

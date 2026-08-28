@@ -1,0 +1,457 @@
+// Path: apps/macos/Sources/YTArchiveKitDemo/main.swift
+// Brief: Provide a small interactive SwiftUI prototype for product feedback.
+
+import AppKit
+import SwiftUI
+
+@main
+struct YTArchiveKitDemoApp: App {
+    var body: some Scene {
+        WindowGroup("YT Archive Kit") {
+            ContentView()
+                .frame(minWidth: 680, idealWidth: 680, minHeight: 460)
+        }
+        .windowResizability(.contentSize)
+    }
+}
+
+struct QueueItem: Identifiable {
+    let id = UUID()
+    let url: String
+    let title: String
+    let channel: String
+    let playlist: String?
+    var presets: Set<Preset>
+    var status: ItemStatus = .queued
+
+    func destination(root: String) -> String {
+        let base = "\(root)/\(channel)"
+        if let playlist {
+            return "\(base)/\(playlist)/\(title)"
+        }
+        return "\(base)/\(title)"
+    }
+}
+
+enum ItemStatus: String {
+    case queued = "Queued"
+    case archiving = "Archiving…"
+    case completed = "Completed"
+
+    var icon: String {
+        switch self {
+        case .queued: return "circle"
+        case .archiving: return "arrow.down.circle"
+        case .completed: return "checkmark.circle.fill"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .queued: return .secondary
+        case .archiving: return .orange
+        case .completed: return .green
+        }
+    }
+}
+
+enum Preset: String, CaseIterable, Identifiable, Hashable {
+    case audio = "Audio MP3"
+    case video = "Video 720p"
+
+    var id: String { rawValue }
+
+    var shortName: String {
+        switch self {
+        case .audio: return "Audio"
+        case .video: return "Video"
+        }
+    }
+
+    var defaultOutputRoot: String {
+        switch self {
+        case .audio: return "~/Music/ytak"
+        case .video: return "~/Movies/ytak"
+        }
+    }
+}
+
+enum Appearance: String, CaseIterable, Identifiable {
+    case system = "System"
+    case light = "Light"
+    case dark = "Dark"
+
+    var id: String { rawValue }
+
+    var icon: String {
+        switch self {
+        case .system: return "circle.lefthalf.filled"
+        case .light: return "sun.max"
+        case .dark: return "moon"
+        }
+    }
+
+    var next: Appearance {
+        switch self {
+        case .system: return .light
+        case .light: return .dark
+        case .dark: return .system
+        }
+    }
+
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+}
+
+struct ContentView: View {
+    @State private var urlText = ""
+    @State private var queue: [QueueItem] = []
+    @State private var videoRoot = Preset.video.defaultOutputRoot
+    @State private var audioRoot = Preset.audio.defaultOutputRoot
+    @State private var appearance: Appearance = .system
+    @State private var showingPreview = false
+    @State private var showingAbout = false
+    @FocusState private var isURLFieldFocused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            header
+            Divider()
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        addURLSection
+                            .id("top")
+                        queueSection
+                        actionSection
+                    }
+                    .padding(24)
+                }
+                .onAppear {
+                    proxy.scrollTo("top", anchor: .top)
+                }
+            }
+        }
+        .preferredColorScheme(appearance.colorScheme)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .onAppear {
+            isURLFieldFocused = true
+            resizeWindowForLaunch()
+        }
+        .sheet(isPresented: $showingPreview) {
+            PreviewView(
+                queue: queue,
+                videoRoot: videoRoot,
+                audioRoot: audioRoot
+            )
+        }
+        .sheet(isPresented: $showingAbout) {
+            AboutView()
+        }
+    }
+
+    private var header: some View {
+        HStack {
+            Image(systemName: "shippingbox.fill")
+                .font(.title2)
+                .foregroundStyle(Color(red: 1, green: 0.05, blue: 0.05))
+            Text("YT Archive Kit")
+                .font(.title2.weight(.semibold))
+            Spacer()
+            Button {
+                appearance = appearance.next
+            } label: {
+                Image(systemName: appearance.icon)
+                    .frame(width: 24, height: 24)
+            }
+            .buttonStyle(.plain)
+            .focusable(false)
+            .help("Appearance: \(appearance.rawValue). Click to switch.")
+            Button("About") {
+                showingAbout = true
+            }
+            .buttonStyle(.borderless)
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 16)
+    }
+
+    private var addURLSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Add a video or playlist")
+                .font(.headline)
+            HStack(spacing: 8) {
+                TextField("Paste a YouTube URL", text: $urlText)
+                    .textFieldStyle(.roundedBorder)
+                    .focused($isURLFieldFocused)
+                    .onSubmit { addURL() }
+                Button("Paste") {
+                    urlText = NSPasteboard.general.string(forType: .string) ?? ""
+                }
+                Button("Add", action: addURL)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(urlText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            Text("Paste reads the current clipboard. Add shows a mock title and channel preview.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func resizeWindowForLaunch() {
+        DispatchQueue.main.async {
+            guard let window = NSApp.windows.first(where: { $0.title == "YT Archive Kit" }) else { return }
+            window.setContentSize(NSSize(width: 680, height: 460))
+        }
+    }
+
+    private var queueSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Queue")
+                    .font(.headline)
+                Spacer()
+                if !queue.isEmpty {
+                    Text("\(queue.count) item(s)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Button("Clear") {
+                        queue.removeAll()
+                    }
+                    .buttonStyle(.borderless)
+                }
+            }
+
+            if queue.isEmpty {
+                Color.clear
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 90)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+            } else {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach($queue) { $item in
+                            HStack(spacing: 10) {
+                                Image(systemName: $item.wrappedValue.status.icon)
+                                    .foregroundStyle($item.wrappedValue.status.tint)
+                                    .frame(width: 20)
+                                Text($item.wrappedValue.title)
+                                    .font(.callout.weight(.medium))
+                                    .lineLimit(1)
+                                    .frame(width: 180, alignment: .leading)
+                                Text($item.wrappedValue.channel)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .frame(width: 100, alignment: .leading)
+                                HStack(spacing: 4) {
+                                    ForEach(Preset.allCases) { preset in
+                                        Button {
+                                            if $item.wrappedValue.presets.contains(preset), $item.wrappedValue.presets.count > 1 {
+                                                $item.wrappedValue.presets.remove(preset)
+                                            } else {
+                                                $item.wrappedValue.presets.insert(preset)
+                                            }
+                                        } label: {
+                                            Label(preset.shortName, systemImage: $item.wrappedValue.presets.contains(preset) ? "checkmark.square.fill" : "square")
+                                                .font(.caption)
+                                        }
+                                        .buttonStyle(.plain)
+                                        .help(preset.rawValue)
+                                    }
+                                }
+                                .frame(width: 125, alignment: .leading)
+                                Spacer(minLength: 4)
+                                Text($item.wrappedValue.status.rawValue)
+                                    .font(.caption)
+                                    .foregroundStyle($item.wrappedValue.status.tint)
+                                    .lineLimit(1)
+                                Button(role: .destructive) {
+                                    queue.removeAll { $0.id == $item.wrappedValue.id }
+                                } label: {
+                                    Image(systemName: "trash")
+                                }
+                                .buttonStyle(.borderless)
+                                .help("Remove this item")
+                            }
+                            .padding(10)
+                            if $item.wrappedValue.id != queue.last?.id {
+                                Divider()
+                            }
+                        }
+                    }
+                }
+                .frame(height: 90)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+            }
+        }
+    }
+
+    private var actionSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Archive settings")
+                .font(.headline)
+            storageRow(for: .video, path: videoRoot)
+            storageRow(for: .audio, path: audioRoot)
+            HStack {
+                Spacer()
+                Button("Preview") {
+                    showingPreview = true
+                }
+                .disabled(queue.isEmpty)
+                Button("Archive", action: runMockArchive)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(queue.isEmpty || queue.contains(where: { $0.status == .archiving }))
+            }
+            .padding(.top, 8)
+        }
+        .padding(14)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    private func storageRow(for preset: Preset, path: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: preset == .video ? "film" : "music.note")
+                .foregroundStyle(.secondary)
+            Text(preset.rawValue)
+                .font(.caption)
+                .frame(width: 82, alignment: .leading)
+            Text(path)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            Button("Choose…") {
+                chooseOutputFolder(for: preset)
+            }
+            Button("Open") {
+                openOutputFolder(path: path)
+            }
+        }
+    }
+
+    private func addURL() {
+        let trimmed = urlText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let isPlaylist = trimmed.contains("list=")
+        queue.append(
+            QueueItem(
+                url: trimmed,
+                title: isPlaylist ? "Sample Playlist" : "Sample Video Title",
+                channel: "Sample Channel",
+                playlist: isPlaylist ? "Sample Playlist" : nil,
+                presets: [.video]
+            )
+        )
+        urlText = ""
+    }
+
+    private func chooseOutputFolder(for preset: Preset) {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        if panel.runModal() == .OK, let url = panel.url {
+            if preset == .video {
+                videoRoot = url.path
+            } else {
+                audioRoot = url.path
+            }
+        }
+    }
+
+    private func openOutputFolder(path: String) {
+        let expandedPath = NSString(string: path).expandingTildeInPath
+        let folderURL = URL(fileURLWithPath: expandedPath, isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
+            NSWorkspace.shared.open(folderURL)
+        } catch {
+            NSSound.beep()
+        }
+    }
+
+    private func runMockArchive() {
+        for index in queue.indices {
+            queue[index].status = .archiving
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+            for index in queue.indices {
+                queue[index].status = .completed
+            }
+        }
+    }
+}
+
+struct PreviewView: View {
+    let queue: [QueueItem]
+    let videoRoot: String
+    let audioRoot: String
+    @Environment(\.dismiss) private var dismiss
+
+    private func destinationRoot(for preset: Preset) -> String {
+        preset == .video ? videoRoot : audioRoot
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("Preview")
+                    .font(.title2.weight(.semibold))
+                Spacer()
+                Button("Close") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Nothing will be downloaded. This is the plan the app would execute.")
+                        .foregroundStyle(.secondary)
+                    LabeledContent("Items", value: "\(queue.count)")
+                    Divider()
+                    ForEach(queue) { item in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Label(item.title, systemImage: "link")
+                            Text(item.presets.map(\.rawValue).sorted().joined(separator: " + "))
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.secondary)
+                            ForEach(Preset.allCases.filter { item.presets.contains($0) }) { preset in
+                                Text("\(item.channel)\(item.playlist.map { " · \($0)" } ?? "") → \(item.destination(root: destinationRoot(for: preset)))")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .padding(24)
+        .frame(width: 500, height: 360)
+    }
+}
+
+struct AboutView: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "shippingbox.fill")
+                .font(.system(size: 42))
+                .foregroundStyle(Color(red: 1, green: 0.05, blue: 0.05))
+            Text("YT Archive Kit")
+                .font(.title2.weight(.semibold))
+            Text("A simple local-first archive tool.\nThis is an interactive product mockup.")
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.secondary)
+            Button("Close") { dismiss() }
+                .keyboardShortcut(.cancelAction)
+        }
+        .padding(28)
+        .frame(width: 360, height: 240)
+    }
+}
