@@ -7,23 +7,51 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, ValidationError
+
+QUEUE_SCHEMA_VERSION = 1
+
+
+class QueueDocument(BaseModel):
+    """Versioned persisted representation of the URL queue."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    schema_version: Literal[1]
+    items: list[str]
+
+
+def _normalize_urls(urls: list[str]) -> list[str]:
+    """Trim blank URLs and deduplicate them while preserving order."""
+    return list(dict.fromkeys(url.strip() for url in urls if url.strip()))
 
 
 def load_queue(path: Path) -> list[str]:
     """Load an ordered, unique URL queue from JSON."""
     if not path.exists():
         return []
-    data = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(data, list) or not all(isinstance(item, str) for item in data):
-        raise ValueError(f"Queue file must contain a JSON list of strings: {path}")
-    return list(dict.fromkeys(item.strip() for item in data if item.strip()))
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise ValueError(f"Queue file is not valid JSON: {path}") from error
+    if isinstance(data, list):
+        if not all(isinstance(item, str) for item in data):
+            raise ValueError(f"Queue file must contain only string URLs: {path}")
+        return _normalize_urls(data)
+    try:
+        document = QueueDocument.model_validate(data)
+    except ValidationError as error:
+        raise ValueError(f"Queue file must use schema_version={QUEUE_SCHEMA_VERSION} with an items list: {path}") from error
+    return _normalize_urls(document.items)
 
 
 def save_queue(path: Path, urls: list[str]) -> None:
     """Save an ordered, unique URL queue as readable JSON."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    unique_urls = list(dict.fromkeys(url.strip() for url in urls if url.strip()))
-    path.write_text(json.dumps(unique_urls, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    document = QueueDocument(schema_version=QUEUE_SCHEMA_VERSION, items=_normalize_urls(urls))
+    path.write_text(document.model_dump_json(indent=2) + "\n", encoding="utf-8")
 
 
 def add_urls(path: Path, urls: list[str]) -> list[str]:

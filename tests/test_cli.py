@@ -65,3 +65,17 @@ def test_history_read_os_error_returns_concise_error(tmp_path: Path, capsys):
     assert captured.out == ""
     assert captured.err == "Error: history unavailable\n"
     assert "Traceback" not in captured.err
+
+
+def test_list_malformed_queue_returns_concise_error(tmp_path: Path, capsys):
+    """Malformed queue files return a CLI error instead of a traceback."""
+    queue_file = tmp_path / "queue.json"
+    queue_file.write_text("not-json\n", encoding="utf-8")
+
+    exit_code = main(["--queue-file", str(queue_file), "list"])
+
+    captured = capsys.readouterr()
+    assert exit_code == 2
+    assert captured.out == ""
+    assert captured.err.startswith("Error: Queue file is not valid JSON:")
+    assert "Traceback" not in captured.err

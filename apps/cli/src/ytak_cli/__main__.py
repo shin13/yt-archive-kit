@@ -85,15 +85,28 @@ def _print_archive_summary(result: ArchiveJobResult) -> None:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "add":
-        queue = add_urls(args.queue_file, args.urls)
+        try:
+            queue = add_urls(args.queue_file, args.urls)
+        except (OSError, ValueError) as error:
+            print(f"Error: {error}", file=sys.stderr)
+            return 2
         print(f"Queue: {len(queue)} URL(s)")
         return 0
     if args.command == "list":
-        for index, url in enumerate(load_queue(args.queue_file), start=1):
+        try:
+            queue = load_queue(args.queue_file)
+        except (OSError, ValueError) as error:
+            print(f"Error: {error}", file=sys.stderr)
+            return 2
+        for index, url in enumerate(queue, start=1):
             print(f"{index}. {url}")
         return 0
     if args.command == "clear":
-        save_queue(args.queue_file, [])
+        try:
+            save_queue(args.queue_file, [])
+        except OSError as error:
+            print(f"Error: {error}", file=sys.stderr)
+            return 2
         print("Queue cleared")
         return 0
     if args.command == "archive":
