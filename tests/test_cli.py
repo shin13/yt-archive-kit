@@ -1,6 +1,11 @@
 # Path: tests/test_cli.py
 # Brief: Verify concise CLI validation errors and archive previews.
 
+import os
+import signal
+import subprocess
+import sys
+import time
 from pathlib import Path
 from unittest.mock import patch
 
@@ -44,6 +49,48 @@ def test_archive_keyboard_interrupt_returns_cancelled_exit_code(tmp_path: Path, 
     captured = capsys.readouterr()
     assert exit_code == 130
     assert captured.err == "Error: archive cancelled by user\n"
+
+
+def test_archive_ctrl_c_cancels_real_cli_subprocess_without_network(tmp_path: Path):
+    """A real CLI process maps SIGINT during fake download to cancellation."""
+    queue_file = tmp_path / "queue.json"
+    queue_file.write_text('{"schema_version": 1, "items": ["https://example.com/video"]}\n', encoding="utf-8")
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    fake_downloader = fake_bin / "yt-dlp"
+    fake_downloader.write_text(f"#!{sys.executable}\nimport time\ntime.sleep(30)\n", encoding="utf-8")
+    fake_downloader.chmod(0o755)
+    environment = os.environ.copy()
+    environment["PATH"] = f"{fake_bin}{os.pathsep}{environment['PATH']}"
+    environment["HOME"] = str(tmp_path / "home")
+
+    process = subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "ytak_cli",
+            "--queue-file",
+            str(queue_file),
+            "archive",
+            "--preset",
+            "video_720p",
+            "--output",
+            str(tmp_path / "output"),
+        ],
+        env=environment,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    time.sleep(0.2)
+    process.send_signal(signal.SIGINT)
+    stdout, stderr = process.communicate(timeout=10)
+
+    assert process.returncode == 1
+    assert "cancelled" in stdout
+    assert stderr == ""
+    history = tmp_path / "home" / "Library" / "Application Support" / "ytak" / "history.jsonl"
+    assert '"status":"cancelled"' in history.read_text(encoding="utf-8")
 
 
 def test_history_negative_limit_returns_concise_error(tmp_path: Path, capsys):
