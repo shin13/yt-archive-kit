@@ -27,8 +27,9 @@ def parse_item_observations(stdout: str) -> tuple[ProcessItemResult, ...]:
     for line in stdout.splitlines():
         if not line.startswith(_ITEM_PREFIX):
             continue
+        payload_text = line[len(_ITEM_PREFIX) :]
         try:
-            payload = json.loads(line[len(_ITEM_PREFIX) :])
+            payload = json.loads(payload_text)
             observations.append(
                 ProcessItemResult(
                     url=str(payload["url"]),
@@ -40,5 +41,7 @@ def parse_item_observations(stdout: str) -> tuple[ProcessItemResult, ...]:
                 )
             )
         except (KeyError, TypeError, ValueError, json.JSONDecodeError):
-            continue
+            fields = payload_text.split("\t")
+            if len(fields) == 2 and fields[0] and fields[1]:
+                observations.append(ProcessItemResult(url=fields[0], returncode=0, output_paths=(Path(fields[1]),)))
     return tuple(observations)

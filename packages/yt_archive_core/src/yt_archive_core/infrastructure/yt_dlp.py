@@ -52,6 +52,7 @@ class YtDlpCommandBuilder:
             command.append("--embed-thumbnail")
         if config.cookie_file is not None:
             command.extend(["--cookies", str(config.cookie_file)])
+        command.extend(["--print", "after_move:YTAK_ITEM\\t%(webpage_url)s\\t%(filepath)s"])
         command.append(request.url)
         return command
 

@@ -145,6 +145,23 @@ def test_downloader_parses_structured_item_observations(tmp_path: Path):
     assert result.item_results[0].url == "https://example.com/item"
 
 
+def test_downloader_parses_tab_item_observations(tmp_path: Path):
+    """The yt-dlp print template format is parsed into an item result."""
+    config = make_config(tmp_path)
+
+    class TabItemRunner(FakeRunner):
+        """Return one tab-delimited item event."""
+
+        def run(self, command: list[str], timeout_seconds: float | None = None, cwd: Path | None = None) -> ProcessResult:
+            """Return a simulated after-move event."""
+            return ProcessResult(0, "YTAK_ITEM\thttps://example.com/item\t/tmp/item.mp4", "")
+
+    result = YtDlpDownloader(runner=TabItemRunner()).download(make_request(), config)
+
+    assert result.item_results[0].url == "https://example.com/item"
+    assert result.item_results[0].output_paths == (Path("/tmp/item.mp4"),)
+
+
 def test_subprocess_runner_translates_timeout(monkeypatch):
     """The subprocess adapter exposes a domain-neutral timeout error."""
     def raise_timeout(*args, **kwargs):
