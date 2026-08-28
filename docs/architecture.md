@@ -36,6 +36,5 @@ History and archives belong in platform user data directories. Queue data, cooki
 
 ## Deferred work
 
-- full CLI cancellation end-to-end verification
 - attribution for pure process-level yt-dlp failures without item events
 - MCP and macOS adapters
