@@ -97,6 +97,17 @@ Domain model 的 invariant：
 
 Application layer 應依賴 ports，不直接建立 subprocess 或讀取 CLI arguments。
 
+目前已建立的 inspection contract：
+
+- `InspectUrl`：驗證並 inspect 單一 HTTP(S) URL。
+- `MetadataInspectorPort`：由 infrastructure adapter 提供 metadata。
+- `InspectionResult`：成功時必須包含 metadata；失敗時保留 stable error code/message，且不可產生假 metadata。
+- inspection 不寫入 download history。
+
+macOS queue item 的多輸出選擇以 `ArchiveItemPlan` 與 `ArchiveVariant` 表達。每個 variant 有獨立
+identity、`ArchiveMode` 與 preset；空 variants 或重複 variants 都必須拒絕。現有單一
+`ArchiveRequest` executor 暫時保留相容性，parent/child fan-out 尚待下一階段實作。
+
 ### Ports
 
 位置：`packages/yt_archive_core/src/yt_archive_core/ports/`
@@ -476,6 +487,17 @@ uv run ruff check .
 - Preview 提供固定可見的 Close action，不呈現 history 或 Destination summary row。
 - prototype 只模擬 metadata、queue 與 status；實際 already-archived 判斷、skip/replace policy、
   以及同一 item 的 audio/video job fan-out 必須由 core integration 實作。
+
+### macOS integration sequence
+
+macOS production adapter 必須依序完成：
+
+1. 透過 local versioned bridge 呼叫 `InspectUrl`。
+2. 將一個 queue item 的 selected variants 映射為 core 的 parent/child archive plan。
+3. 先執行 already-archived preflight，再由使用者確認 replace 或採用 skip。
+4. 將 core terminal results 映射為 UI 的 succeeded、skipped、failed、partial、cancelled 與 timed_out。
+
+Swift UI 不得直接建立 yt-dlp arguments、讀寫 core history JSONL，或複製 core 的 status aggregation。
 
 ### Phase 5：後續 adapter
 

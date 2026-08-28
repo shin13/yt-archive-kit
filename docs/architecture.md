@@ -21,6 +21,18 @@ queue.json
 
 The process boundary uses argument lists, captured stdout/stderr, timeout handling, and process-group termination on cancellation. The application layer owns status aggregation and history mapping; it does not print or invoke subprocesses directly.
 
+## Inspection and output variants
+
+URL inspection is an application use case (`InspectUrl`) behind `MetadataInspectorPort`. It returns a
+structured `InspectionResult` and does not write download history. Invalid input and adapter failures
+remain machine-readable so adapters can preserve the URL and offer retry/remove instead of creating
+fake metadata.
+
+An `ArchiveItemPlan` represents one source item and one or more selected `ArchiveVariant` values. A
+variant has its own stable identity, mode, and preset. The current archive executor still accepts the
+legacy single-variant `ArchiveRequest`; mapping item plans into independent child archive requests is
+the next integration stage and must preserve parent/child identity and partial outcomes.
+
 ## Current result semantics
 
 - A successful item requires a non-empty regular output file.
@@ -36,5 +48,10 @@ History and archives belong in platform user data directories. Queue data, cooki
 
 ## Deferred work
 
+- map `ArchiveItemPlan` variants to independent archive child requests
+- already-archived preflight and explicit skip/replace policy
+- local JSON bridge for the macOS adapter
+- concrete metadata inspector backed by yt-dlp probe
 - attribution for pure process-level yt-dlp failures without item events
-- MCP and macOS adapters
+- MCP adapter
+- macOS production adapter
