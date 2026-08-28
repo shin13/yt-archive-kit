@@ -34,6 +34,11 @@ backward-compatible child `ArchiveRequest` values, preserves parent/variant iden
 results and history, and exposes parent aggregation. The bridge and macOS adapters still need to adopt
 this multi-variant contract before real archive execution.
 
+The bridge currently supports a parent-plan `preview` payload with one or more selected variants per item.
+Each plan carries `item_id` and URL; each variant carries `variant_id`, mode, and preset. The response
+contains child `items` plus parent `parents` aggregation. The legacy single `url`/`mode`/`preset`
+payload remains a compatibility fallback until the macOS adapter adopts the parent-plan shape.
+
 ## Current result semantics
 
 - A successful item requires a non-empty regular output file.

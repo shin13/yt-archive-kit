@@ -25,8 +25,7 @@ def test_bridge_returns_one_not_implemented_response_per_request():
     """Known operations receive a structured response without fake execution."""
     request_id = uuid4()
     input_stream = io.StringIO(
-        json.dumps({"protocol_version": 1, "request_id": str(request_id), "operation": "archive", "payload": {}})
-        + "\n"
+        json.dumps({"protocol_version": 1, "request_id": str(request_id), "operation": "archive", "payload": {}}) + "\n"
     )
     output_stream = io.StringIO()
 
@@ -145,3 +144,75 @@ def test_bridge_preview_returns_core_dry_run_result():
     assert response["ok"] is True
     assert response["payload"]["status"] == "skipped"
     assert response["payload"]["items"][0]["message"] == "preview; no download started"
+
+
+def test_bridge_preview_accepts_parent_plan_with_multiple_variants():
+    """Preview returns child identities and parent aggregation for one plan."""
+    item_id = uuid4()
+    video_variant_id = uuid4()
+    audio_variant_id = uuid4()
+    request = {
+        "protocol_version": 1,
+        "request_id": str(uuid4()),
+        "operation": "preview",
+        "payload": {
+            "plans": [
+                {
+                    "item_id": str(item_id),
+                    "url": "https://example.com/video",
+                    "variants": [
+                        {"variant_id": str(video_variant_id), "mode": "video", "preset": "video_720p"},
+                        {"variant_id": str(audio_variant_id), "mode": "audio", "preset": "audio_mp3"},
+                    ],
+                }
+            ]
+        },
+    }
+    output_stream = io.StringIO()
+
+    serve(io.StringIO(json.dumps(request) + "\n"), output_stream)
+
+    response = json.loads(output_stream.getvalue())
+    payload = response["payload"]
+    assert response["ok"] is True
+    assert [(item["item_id"], item["variant_id"]) for item in payload["items"]] == [
+        (str(item_id), str(video_variant_id)),
+        (str(item_id), str(audio_variant_id)),
+    ]
+    assert payload["parents"] == [
+        {
+            "item_id": str(item_id),
+            "status": "skipped",
+            "variant_ids": [str(video_variant_id), str(audio_variant_id)],
+        }
+    ]
+
+
+def test_bridge_preview_rejects_plan_with_duplicate_variant_identity():
+    """Invalid parent plans produce a stable transport error."""
+    item_id = uuid4()
+    variant_id = uuid4()
+    request = {
+        "protocol_version": 1,
+        "request_id": str(uuid4()),
+        "operation": "preview",
+        "payload": {
+            "plans": [
+                {
+                    "item_id": str(item_id),
+                    "url": "https://example.com/video",
+                    "variants": [
+                        {"variant_id": str(variant_id), "mode": "video", "preset": "video_720p"},
+                        {"variant_id": str(variant_id), "mode": "audio", "preset": "audio_mp3"},
+                    ],
+                }
+            ]
+        },
+    }
+    output_stream = io.StringIO()
+
+    serve(io.StringIO(json.dumps(request) + "\n"), output_stream)
+
+    response = json.loads(output_stream.getvalue())
+    assert response["ok"] is False
+    assert response["error"]["code"] == "invalid_request"

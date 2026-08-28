@@ -10,7 +10,15 @@ from typing import TextIO
 from uuid import UUID
 
 from yt_archive_core.application import InspectUrl, PreviewArchive
-from yt_archive_core.domain import ArchiveJobResult, ArchiveMode, ArchiveRequest, InspectionResult, MediaMetadata
+from yt_archive_core.domain import (
+    ArchiveItemPlan,
+    ArchiveJobResult,
+    ArchiveMode,
+    ArchiveRequest,
+    ArchiveVariant,
+    InspectionResult,
+    MediaMetadata,
+)
 from yt_archive_core.infrastructure.metadata import YtDlpMetadataInspector
 from yt_archive_core.ports import MetadataInspectionError
 from yt_archive_core.protocol import BridgeError, BridgeResponse, decode_request, encode_response
@@ -44,9 +52,7 @@ def _fixture_metadata(payload: dict[str, object]) -> MediaMetadata | None:
         channel=str(raw_metadata.get("channel", "")),
         playlist=(str(raw_metadata["playlist"]) if raw_metadata.get("playlist") is not None else None),
         playlist_item_count=(
-            int(raw_metadata["playlist_item_count"])
-            if raw_metadata.get("playlist_item_count") is not None
-            else None
+            int(raw_metadata["playlist_item_count"]) if raw_metadata.get("playlist_item_count") is not None else None
         ),
     )
 
@@ -82,10 +88,67 @@ def _preview_payload(result: ArchiveJobResult) -> dict[str, object]:
                 "preset": item.preset,
                 "status": item.status.value,
                 "message": item.message,
+                "item_id": str(item.item_id),
+                "variant_id": str(item.variant_id) if item.variant_id is not None else None,
             }
             for item in result.items
         ],
+        "parents": [
+            {
+                "item_id": str(parent.item_id),
+                "status": parent.status.value,
+                "variant_ids": [str(item.variant_id) for item in parent.items if item.variant_id is not None],
+            }
+            for parent in result.parent_results
+        ],
     }
+
+
+def _required_uuid(value: object, field_name: str) -> UUID:
+    """Parse a required UUID field from an untrusted bridge payload."""
+    if not isinstance(value, str):
+        raise TypeError(f"{field_name} must be a UUID string")
+    try:
+        return UUID(value)
+    except ValueError as error:
+        raise ValueError(f"{field_name} must be a UUID string") from error
+
+
+def _preview_requests(payload: dict[str, object]) -> list[ArchiveRequest]:
+    """Decode parent plans or the legacy single-variant preview payload."""
+    raw_plans = payload.get("plans")
+    if raw_plans is None:
+        mode = ArchiveMode(str(payload.get("mode", "")))
+        preset = str(payload.get("preset", ""))
+        return [ArchiveRequest(str(payload.get("url", "")), mode, preset)]
+    if not isinstance(raw_plans, list):
+        raise TypeError("plans must be an array")
+
+    requests: list[ArchiveRequest] = []
+    for raw_plan in raw_plans:
+        if not isinstance(raw_plan, dict):
+            raise TypeError("each plan must be an object")
+        raw_variants = raw_plan.get("variants")
+        if not isinstance(raw_variants, list):
+            raise TypeError("plan variants must be an array")
+        variants: list[ArchiveVariant] = []
+        for raw_variant in raw_variants:
+            if not isinstance(raw_variant, dict):
+                raise TypeError("each variant must be an object")
+            variants.append(
+                ArchiveVariant(
+                    mode=ArchiveMode(str(raw_variant.get("mode", ""))),
+                    preset=str(raw_variant.get("preset", "")),
+                    variant_id=_required_uuid(raw_variant.get("variant_id"), "variant_id"),
+                )
+            )
+        plan = ArchiveItemPlan(
+            url=str(raw_plan.get("url", "")),
+            variants=tuple(variants),
+            item_id=_required_uuid(raw_plan.get("item_id"), "item_id"),
+        )
+        requests.extend(plan.to_requests())
+    return requests
 
 
 def serve(input_stream: TextIO, output_stream: TextIO) -> None:
@@ -107,7 +170,9 @@ def serve(input_stream: TextIO, output_stream: TextIO) -> None:
                     timeout_value = request.payload.get("timeout_seconds")
                     timeout = float(timeout_value) if timeout_value is not None else None
                     result = InspectUrl(inspector).run(str(request.payload.get("url", "")), timeout)
-                    response = BridgeResponse(request_id=request.request_id, ok=True, payload=_inspection_payload(result))
+                    response = BridgeResponse(
+                        request_id=request.request_id, ok=True, payload=_inspection_payload(result)
+                    )
                 except (TypeError, ValueError) as error:
                     response = BridgeResponse(
                         request_id=request.request_id,
@@ -116,10 +181,7 @@ def serve(input_stream: TextIO, output_stream: TextIO) -> None:
                     )
             elif request.operation == "preview":
                 try:
-                    mode = ArchiveMode(str(request.payload.get("mode", "")))
-                    preset = str(request.payload.get("preset", ""))
-                    archive_request = ArchiveRequest(str(request.payload.get("url", "")), mode, preset)
-                    result = PreviewArchive().run([archive_request])
+                    result = PreviewArchive().run(_preview_requests(request.payload))
                     response = BridgeResponse(request_id=request.request_id, ok=True, payload=_preview_payload(result))
                 except (TypeError, ValueError) as error:
                     response = BridgeResponse(
@@ -131,7 +193,9 @@ def serve(input_stream: TextIO, output_stream: TextIO) -> None:
                 response = BridgeResponse(
                     request_id=request.request_id,
                     ok=False,
-                    error=BridgeError(code="not_implemented", message=f"Operation '{request.operation}' is not implemented"),
+                    error=BridgeError(
+                        code="not_implemented", message=f"Operation '{request.operation}' is not implemented"
+                    ),
                 )
         except ValueError:
             response = BridgeResponse(
