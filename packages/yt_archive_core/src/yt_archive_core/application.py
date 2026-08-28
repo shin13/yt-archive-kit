@@ -167,7 +167,8 @@ class ArchiveService:
                     playlist_item_count=declared_count,
                 )
             )
-        playlist_item_count = declared_count or len(observations) if process_result.item_results else None
+        real_observation_count = sum(1 for observation in observations if not observation.partial_failure)
+        playlist_item_count = declared_count or real_observation_count if process_result.item_results else None
         return [
             ArchiveService._result_from_observation(request, observation, started_at, playlist_item_count)
             for observation in observations

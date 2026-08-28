@@ -142,6 +142,7 @@ def test_service_preserves_unattributed_playlist_process_failure(tmp_path: Path)
     assert len(result.items) == 2
     assert result.items[1].url == "https://example.com/playlist"
     assert result.items[1].error_code == "partial_playlist_failure"
+    assert all(item.playlist_item_count == 1 for item in result.items)
     assert result.status is ArchiveStatus.PARTIAL
 
 

@@ -48,6 +48,7 @@ class YtDlpDownloader:
         if config.dry_run:
             return ProcessResult(returncode=0, stdout="", stderr="")
         config.output_root.mkdir(parents=True, exist_ok=True)
+        config.archive_file.parent.mkdir(parents=True, exist_ok=True)
         before = _file_snapshot(config.output_root)
         result = self._runner.run(command, timeout_seconds=config.timeout_seconds, cwd=config.output_root)
         after = _file_snapshot(config.output_root)
@@ -64,11 +65,17 @@ class YtDlpDownloader:
 
 def _file_snapshot(root: Path) -> dict[Path, tuple[int, int]]:
     """Return regular file size and nanosecond mtime below an output root."""
-    return {
-        path: (path.stat().st_size, path.stat().st_mtime_ns)
-        for path in root.rglob("*")
-        if path.is_file() and not path.is_symlink() and path.stat().st_size > 0
-    }
+    snapshot: dict[Path, tuple[int, int]] = {}
+    for path in root.rglob("*"):
+        if path.is_symlink():
+            continue
+        try:
+            stat = path.stat()
+        except OSError:
+            continue
+        if path.is_file() and stat.st_size > 0:
+            snapshot[path] = (stat.st_size, stat.st_mtime_ns)
+    return snapshot
 
 
 def _pair_item_events(events: tuple[ProcessItemResult, ...], process_returncode: int) -> tuple[ProcessItemResult, ...]:

@@ -6,6 +6,8 @@
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 from pathlib import Path
 from typing import Literal
 
@@ -51,7 +53,13 @@ def save_queue(path: Path, urls: list[str]) -> None:
     """Save an ordered, unique URL queue as readable JSON."""
     path.parent.mkdir(parents=True, exist_ok=True)
     document = QueueDocument(schema_version=QUEUE_SCHEMA_VERSION, items=_normalize_urls(urls))
-    path.write_text(document.model_dump_json(indent=2) + "\n", encoding="utf-8")
+    content = document.model_dump_json(indent=2) + "\n"
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as temporary:
+        temporary_path = Path(temporary.name)
+        temporary.write(content)
+        temporary.flush()
+        os.fsync(temporary.fileno())
+    os.replace(temporary_path, path)
 
 
 def add_urls(path: Path, urls: list[str]) -> list[str]:

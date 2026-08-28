@@ -77,6 +77,7 @@ def test_downloader_injects_command_and_timeout(tmp_path: Path):
     assert cwd == tmp_path / "nested" / "output"
     assert cwd is not None
     assert cwd.exists()
+    assert (tmp_path / "nested").exists()
 
 
 def test_downloader_dry_run_does_not_call_runner(tmp_path: Path):
