@@ -12,7 +12,7 @@ def test_bridge_returns_one_not_implemented_response_per_request():
     """Known operations receive a structured response without fake execution."""
     request_id = uuid4()
     input_stream = io.StringIO(
-        json.dumps({"protocol_version": 1, "request_id": str(request_id), "operation": "inspect", "payload": {}})
+        json.dumps({"protocol_version": 1, "request_id": str(request_id), "operation": "archive", "payload": {}})
         + "\n"
     )
     output_stream = io.StringIO()
@@ -34,3 +34,54 @@ def test_bridge_returns_protocol_error_for_malformed_input():
     response = json.loads(output_stream.getvalue())
     assert response["request_id"] == "00000000-0000-0000-0000-000000000000"
     assert response["error"]["code"] == "invalid_request"
+
+
+def test_bridge_inspect_returns_explicit_fixture_metadata():
+    """Inspect returns structured metadata only when a fixture is supplied."""
+    request_id = uuid4()
+    input_stream = io.StringIO(
+        json.dumps(
+            {
+                "protocol_version": 1,
+                "request_id": str(request_id),
+                "operation": "inspect",
+                "payload": {
+                    "url": "https://example.com/video",
+                    "fixture_metadata": {"title": "Example", "channel": "Channel"},
+                },
+            }
+        )
+        + "\n"
+    )
+    output_stream = io.StringIO()
+
+    serve(input_stream, output_stream)
+
+    response = json.loads(output_stream.getvalue())
+    assert response["ok"] is True
+    assert response["payload"]["status"] == "succeeded"
+    assert response["payload"]["metadata"]["title"] == "Example"
+
+
+def test_bridge_inspect_without_fixture_is_explicitly_unavailable():
+    """The bridge does not present mock metadata as real inspection."""
+    request_id = uuid4()
+    input_stream = io.StringIO(
+        json.dumps(
+            {
+                "protocol_version": 1,
+                "request_id": str(request_id),
+                "operation": "inspect",
+                "payload": {"url": "https://example.com/video"},
+            }
+        )
+        + "\n"
+    )
+    output_stream = io.StringIO()
+
+    serve(input_stream, output_stream)
+
+    response = json.loads(output_stream.getvalue())
+    assert response["ok"] is True
+    assert response["payload"]["status"] == "failed"
+    assert response["payload"]["error_code"] == "inspection_unavailable"
