@@ -5,9 +5,20 @@ import io
 import json
 import subprocess
 import sys
+from unittest.mock import patch
 from uuid import uuid4
 
+from yt_archive_core.domain import MediaMetadata
+from yt_archive_core.ports import MetadataInspectionError
 from ytak_cli.bridge import serve
+
+
+class UnavailableInspector:
+    """Simulate an unavailable production metadata adapter."""
+
+    def inspect(self, url: str, timeout_seconds: float | None = None) -> MediaMetadata:
+        """Raise the stable adapter error used by the application layer."""
+        raise MetadataInspectionError("inspection_unavailable", "not configured")
 
 
 def test_bridge_returns_one_not_implemented_response_per_request():
@@ -81,7 +92,11 @@ def test_bridge_inspect_without_fixture_is_explicitly_unavailable():
     )
     output_stream = io.StringIO()
 
-    serve(input_stream, output_stream)
+    with patch(
+        "ytak_cli.bridge.YtDlpMetadataInspector",
+        return_value=UnavailableInspector(),
+    ):
+        serve(input_stream, output_stream)
 
     response = json.loads(output_stream.getvalue())
     assert response["ok"] is True

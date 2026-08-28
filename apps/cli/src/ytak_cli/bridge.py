@@ -11,6 +11,7 @@ from uuid import UUID
 
 from yt_archive_core.application import InspectUrl
 from yt_archive_core.domain import InspectionResult, MediaMetadata
+from yt_archive_core.infrastructure.metadata import YtDlpMetadataInspector
 from yt_archive_core.ports import MetadataInspectionError
 from yt_archive_core.protocol import BridgeError, BridgeResponse, decode_request, encode_response
 
@@ -83,9 +84,11 @@ def serve(input_stream: TextIO, output_stream: TextIO) -> None:
             request = decode_request(line)
             if request.operation == "inspect":
                 try:
-                    result = InspectUrl(FixtureInspector(_fixture_metadata(request.payload))).run(
-                        str(request.payload.get("url", ""))
-                    )
+                    fixture = _fixture_metadata(request.payload)
+                    inspector = FixtureInspector(fixture) if fixture is not None else YtDlpMetadataInspector()
+                    timeout_value = request.payload.get("timeout_seconds")
+                    timeout = float(timeout_value) if timeout_value is not None else None
+                    result = InspectUrl(inspector).run(str(request.payload.get("url", "")), timeout)
                     response = BridgeResponse(request_id=request.request_id, ok=True, payload=_inspection_payload(result))
                 except (TypeError, ValueError) as error:
                     response = BridgeResponse(
