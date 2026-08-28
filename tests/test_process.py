@@ -9,7 +9,9 @@ import pytest
 from yt_archive_core.config import ArchiveConfig
 from yt_archive_core.domain import ArchiveMode, ArchiveRequest
 from yt_archive_core.infrastructure.downloader import YtDlpDownloader
+from yt_archive_core.infrastructure.item_parser import parse_item_observations
 from yt_archive_core.infrastructure.process import SubprocessRunner
+from yt_archive_core.infrastructure.yt_dlp import YtDlpCommandBuilder
 from yt_archive_core.ports import ProcessCancelledError, ProcessResult, ProcessTimeoutError
 
 
@@ -162,6 +164,25 @@ def test_downloader_parses_tab_item_observations(tmp_path: Path):
     assert result.item_results[0].output_paths == (Path("/tmp/item.mp4"),)
     assert result.item_results[0].playlist_index == 3
     assert result.item_results[0].playlist_item_count == 5
+
+
+def test_command_templates_round_trip_through_item_parser(tmp_path: Path):
+    """Command builder output uses delimiters consumed by the item parser."""
+    config = make_config(tmp_path)
+    command = YtDlpCommandBuilder().build(make_request(), config)
+    templates = [command[index + 1] for index, value in enumerate(command) if value == "--print"]
+    stdout = "\n".join(
+        template.split(":", 1)[1]
+        .replace("%(webpage_url)s", "https://example.com/item")
+        .replace("%(filepath)s", "/tmp/item.mp4")
+        .replace("%(playlist_index)s", "1")
+        .replace("%(n_entries)s", "1")
+        for template in templates
+    )
+
+    observations = parse_item_observations(stdout)
+
+    assert [observation.event for observation in observations] == ["started", "completed"]
 
 
 def test_downloader_pairs_start_and_completion_events(tmp_path: Path):
