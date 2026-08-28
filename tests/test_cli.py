@@ -17,8 +17,33 @@ def test_archive_invalid_url_returns_concise_error(tmp_path: Path, capsys):
     captured = capsys.readouterr()
     assert exit_code == 2
     assert captured.out == ""
-    assert captured.err.startswith("Error: ")
+    assert captured.err == "Error: queue item 1 is invalid: url must use an HTTP(S) scheme and include a host\n"
     assert "Traceback" not in captured.err
+
+
+def test_archive_history_os_error_returns_concise_error(tmp_path: Path, capsys):
+    """Archive history I/O errors do not leak a traceback."""
+    queue_file = tmp_path / "queue.json"
+    queue_file.write_text("[]", encoding="utf-8")
+    with patch("ytak_cli.__main__._history_paths", side_effect=OSError("history unavailable")):
+        exit_code = main(["--queue-file", str(queue_file), "archive", "--preset", "video_720p"])
+
+    captured = capsys.readouterr()
+    assert exit_code == 2
+    assert captured.out == ""
+    assert captured.err == "Error: history unavailable\n"
+
+
+def test_archive_keyboard_interrupt_returns_cancelled_exit_code(tmp_path: Path, capsys):
+    """User interruption returns standard cancellation exit code."""
+    queue_file = tmp_path / "queue.json"
+    queue_file.write_text("[]", encoding="utf-8")
+    with patch("ytak_cli.__main__.ArchiveService.run", side_effect=KeyboardInterrupt):
+        exit_code = main(["--queue-file", str(queue_file), "archive", "--preset", "video_720p"])
+
+    captured = capsys.readouterr()
+    assert exit_code == 130
+    assert captured.err == "Error: archive cancelled by user\n"
 
 
 def test_history_negative_limit_returns_concise_error(tmp_path: Path, capsys):
