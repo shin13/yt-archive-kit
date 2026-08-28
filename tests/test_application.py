@@ -8,7 +8,7 @@ from yt_archive_core.application import ArchiveService
 from yt_archive_core.config import ArchiveConfig
 from yt_archive_core.domain import ArchiveMode, ArchiveRequest, ArchiveStatus
 from yt_archive_core.history import HistoryStore
-from yt_archive_core.ports import ProcessResult, ProcessTimeoutError
+from yt_archive_core.ports import ProcessItemResult, ProcessResult, ProcessTimeoutError
 
 
 class FakeDownloader:
@@ -93,6 +93,28 @@ def test_service_rejects_success_without_output(tmp_path: Path):
     assert result.items[0].status is ArchiveStatus.FAILED
     assert result.items[0].error_code == "output_validation_failed"
     assert store.read()[0].error_code == "output_validation_failed"
+
+
+def test_service_aggregates_playlist_item_observations(tmp_path: Path):
+    """Item observations produce per-entry history and a partial job."""
+    first_output = tmp_path / "first.mp4"
+    first_output.write_bytes(b"first")
+    second_url = "https://example.com/second"
+    observations = (
+        ProcessItemResult("https://example.com/first", 0, output_paths=(first_output,)),
+        ProcessItemResult(second_url, 1, stderr="format unavailable"),
+    )
+    store = HistoryStore(tmp_path / "history.jsonl")
+    service = ArchiveService(FakeDownloader([ProcessResult(1, "", "", item_results=observations)]), store)
+
+    result = service.run([make_request("https://example.com/playlist")], make_config(tmp_path))
+
+    assert [item.url for item in result.items] == ["https://example.com/first", second_url]
+    assert [item.status for item in result.items] == [ArchiveStatus.SUCCEEDED, ArchiveStatus.FAILED]
+    assert all(item.playlist_item_count == 2 for item in result.items)
+    assert result.status is ArchiveStatus.PARTIAL
+    assert result.counts_by_status == {ArchiveStatus.SUCCEEDED: 1, ArchiveStatus.FAILED: 1}
+    assert [record.url for record in store.read()] == ["https://example.com/first", second_url]
 
 
 def test_service_preserves_archive_skip(tmp_path: Path):

@@ -22,6 +22,19 @@ class ProcessResult:
     stderr: str
     output_paths: tuple[Path, ...] = ()
     archive_skipped: bool = False
+    item_results: tuple[ProcessItemResult, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class ProcessItemResult:
+    """Capture one item-level observation from a downloader process."""
+
+    url: str
+    returncode: int
+    stdout: str = ""
+    stderr: str = ""
+    output_paths: tuple[Path, ...] = ()
+    archive_skipped: bool = False
 
 
 class ProcessTimeoutError(TimeoutError):

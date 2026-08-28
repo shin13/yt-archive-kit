@@ -13,7 +13,7 @@ from yt_archive_core.config import ArchiveConfig
 from yt_archive_core.domain import ArchiveItemResult, ArchiveJobResult, ArchiveRequest, ArchiveStatus, utc_now
 from yt_archive_core.history import HistoryRecord, HistoryStore, TerminalStatus
 from yt_archive_core.infrastructure.diagnostics import classify_failure
-from yt_archive_core.ports import DownloaderPort, ProcessResult, ProcessTimeoutError
+from yt_archive_core.ports import DownloaderPort, ProcessItemResult, ProcessResult, ProcessTimeoutError
 
 
 class ArchiveService:
@@ -48,9 +48,10 @@ class ArchiveService:
             )
         results: list[ArchiveItemResult] = []
         for request in requests:
-            result = self._run_one(request, config)
-            results.append(result)
-            self._history_store.append(self._to_history_record(result, resolved_job_id))
+            item_results = self._run_one(request, config)
+            results.extend(item_results)
+            for result in item_results:
+                self._history_store.append(self._to_history_record(result, resolved_job_id))
         return ArchiveJobResult(job_id=resolved_job_id, items=tuple(results))
 
     @staticmethod
@@ -67,43 +68,74 @@ class ArchiveService:
             finished_at=now,
         )
 
-    def _run_one(self, request: ArchiveRequest, config: ArchiveConfig) -> ArchiveItemResult:
+    def _run_one(self, request: ArchiveRequest, config: ArchiveConfig) -> list[ArchiveItemResult]:
         """Execute one request and normalize expected adapter failures."""
         started_at = utc_now()
         try:
             process_result = self._downloader.download(request, config)
-            result = self._result_from_process(request, process_result, started_at)
+            return self._results_from_process(request, process_result, started_at)
         except ProcessTimeoutError as error:
-            result = ArchiveItemResult(
-                url=request.url,
-                mode=request.mode,
-                preset=request.preset,
-                status=ArchiveStatus.TIMED_OUT,
-                error_code="timeout",
-                message=str(error),
-                started_at=started_at,
-                finished_at=utc_now(),
-            )
+            return [
+                ArchiveItemResult(
+                    url=request.url,
+                    mode=request.mode,
+                    preset=request.preset,
+                    status=ArchiveStatus.TIMED_OUT,
+                    error_code="timeout",
+                    message=str(error),
+                    started_at=started_at,
+                    finished_at=utc_now(),
+                )
+            ]
         except FileNotFoundError as error:
-            result = ArchiveItemResult(
-                url=request.url,
-                mode=request.mode,
-                preset=request.preset,
-                status=ArchiveStatus.FAILED,
-                error_code="downloader_not_found",
-                message=str(error),
-                started_at=started_at,
-                finished_at=utc_now(),
-            )
-        return result
+            return [
+                ArchiveItemResult(
+                    url=request.url,
+                    mode=request.mode,
+                    preset=request.preset,
+                    status=ArchiveStatus.FAILED,
+                    error_code="downloader_not_found",
+                    message=str(error),
+                    started_at=started_at,
+                    finished_at=utc_now(),
+                )
+            ]
 
     @staticmethod
-    def _result_from_process(request: ArchiveRequest, process_result: ProcessResult, started_at: datetime) -> ArchiveItemResult:
-        """Convert a process result into a terminal item result."""
-        succeeded = process_result.returncode == 0
-        skipped = succeeded and process_result.archive_skipped
-        diagnostic = None if succeeded else classify_failure(process_result.stderr, process_result.stdout, process_result.returncode)
-        output_missing = succeeded and not skipped and not process_result.output_paths
+    def _results_from_process(
+        request: ArchiveRequest,
+        process_result: ProcessResult,
+        started_at: datetime,
+    ) -> list[ArchiveItemResult]:
+        """Convert process observations into terminal item results."""
+        observations = process_result.item_results or (
+            ProcessItemResult(
+                url=request.url,
+                returncode=process_result.returncode,
+                stdout=process_result.stdout,
+                stderr=process_result.stderr,
+                output_paths=process_result.output_paths,
+                archive_skipped=process_result.archive_skipped,
+            ),
+        )
+        playlist_item_count = len(observations) if process_result.item_results else None
+        return [
+            ArchiveService._result_from_observation(request, observation, started_at, playlist_item_count)
+            for observation in observations
+        ]
+
+    @staticmethod
+    def _result_from_observation(
+        request: ArchiveRequest,
+        observation: ProcessItemResult,
+        started_at: datetime,
+        playlist_item_count: int | None,
+    ) -> ArchiveItemResult:
+        """Convert one process observation into a terminal item result."""
+        succeeded = observation.returncode == 0
+        skipped = succeeded and observation.archive_skipped
+        diagnostic = None if succeeded else classify_failure(observation.stderr, observation.stdout, observation.returncode)
+        output_missing = succeeded and not skipped and not observation.output_paths
         status = (
             ArchiveStatus.FAILED
             if output_missing
@@ -114,11 +146,11 @@ class ArchiveService:
             else ArchiveStatus.FAILED
         )
         return ArchiveItemResult(
-            url=request.url,
+            url=observation.url,
             mode=request.mode,
             preset=request.preset,
             status=status,
-            exit_code=process_result.returncode,
+            exit_code=observation.returncode,
             error_code="output_validation_failed" if output_missing else None if diagnostic is None else diagnostic.error_code,
             message=(
                 "Downloader reported success but produced no output file."
@@ -127,7 +159,8 @@ class ArchiveService:
                 if diagnostic is None
                 else diagnostic.message
             ),
-            output_paths=process_result.output_paths,
+            output_paths=observation.output_paths,
+            playlist_item_count=playlist_item_count,
             started_at=started_at,
             finished_at=utc_now(),
         )
