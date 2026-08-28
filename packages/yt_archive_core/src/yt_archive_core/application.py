@@ -108,16 +108,31 @@ class ArchiveService:
         started_at: datetime,
     ) -> list[ArchiveItemResult]:
         """Convert process observations into terminal item results."""
-        observations = process_result.item_results or (
-            ProcessItemResult(
-                url=request.url,
-                returncode=process_result.returncode,
-                stdout=process_result.stdout,
-                stderr=process_result.stderr,
-                output_paths=process_result.output_paths,
-                archive_skipped=process_result.archive_skipped,
-            ),
+        observations = list(
+            process_result.item_results
+            or (
+                ProcessItemResult(
+                    url=request.url,
+                    returncode=process_result.returncode,
+                    stdout=process_result.stdout,
+                    stderr=process_result.stderr,
+                    output_paths=process_result.output_paths,
+                    archive_skipped=process_result.archive_skipped,
+                ),
+            )
         )
+        if process_result.item_results and process_result.returncode != 0 and all(
+            observation.returncode == 0 for observation in observations
+        ):
+            observations.append(
+                ProcessItemResult(
+                    url=request.url,
+                    returncode=process_result.returncode,
+                    stdout=process_result.stdout,
+                    stderr=process_result.stderr,
+                    partial_failure=True,
+                )
+            )
         playlist_item_count = len(observations) if process_result.item_results else None
         return [
             ArchiveService._result_from_observation(request, observation, started_at, playlist_item_count)
@@ -151,7 +166,15 @@ class ArchiveService:
             preset=request.preset,
             status=status,
             exit_code=observation.returncode,
-            error_code="output_validation_failed" if output_missing else None if diagnostic is None else diagnostic.error_code,
+            error_code=(
+                "output_validation_failed"
+                if output_missing
+                else "partial_playlist_failure"
+                if observation.partial_failure
+                else None
+                if diagnostic is None
+                else diagnostic.error_code
+            ),
             message=(
                 "Downloader reported success but produced no output file."
                 if output_missing

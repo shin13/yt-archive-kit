@@ -35,6 +35,7 @@ class ProcessItemResult:
     stderr: str = ""
     output_paths: tuple[Path, ...] = ()
     archive_skipped: bool = False
+    partial_failure: bool = False
 
 
 class ProcessTimeoutError(TimeoutError):

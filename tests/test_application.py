@@ -117,6 +117,22 @@ def test_service_aggregates_playlist_item_observations(tmp_path: Path):
     assert [record.url for record in store.read()] == ["https://example.com/first", second_url]
 
 
+def test_service_preserves_unattributed_playlist_process_failure(tmp_path: Path):
+    """A failed process adds an explicit fallback failure after successes."""
+    output_path = tmp_path / "first.mp4"
+    output_path.write_bytes(b"first")
+    observations = (ProcessItemResult("https://example.com/first", 0, output_paths=(output_path,)),)
+    store = HistoryStore(tmp_path / "history.jsonl")
+    service = ArchiveService(FakeDownloader([ProcessResult(1, "", "process failed", item_results=observations)]), store)
+
+    result = service.run([make_request("https://example.com/playlist")], make_config(tmp_path))
+
+    assert len(result.items) == 2
+    assert result.items[1].url == "https://example.com/playlist"
+    assert result.items[1].error_code == "partial_playlist_failure"
+    assert result.status is ArchiveStatus.PARTIAL
+
+
 def test_service_preserves_archive_skip(tmp_path: Path):
     """A successful archive skip remains distinct from a new download."""
     store = HistoryStore(tmp_path / "history.jsonl")
