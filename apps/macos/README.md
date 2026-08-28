@@ -4,7 +4,7 @@ This directory contains a minimal native SwiftUI app using the same core contrac
 Metadata inspection is connected through the local `ytak-bridge`; archive execution remains prototype-only.
 
 The first product direction is a compact normal main-window app rather than a menu bar utility. The
-The app supports one URL per Add action, metadata inspection, queue preview, per-item output selection,
+app supports one URL per Add action, metadata inspection, queue preview, per-item output selection,
 independent media-folder controls, light/dark/system appearance, and prototype archive status transitions.
 
 Product decisions currently represented in the prototype:
