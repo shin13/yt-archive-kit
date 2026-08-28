@@ -78,3 +78,25 @@ def test_all_skipped_is_skipped():
     assert result.status is ArchiveStatus.SKIPPED
     assert not result.has_failure
     assert result.exit_code == 0
+
+
+def test_job_result_exposes_status_counts():
+    """Job results expose counts needed by CLI and adapters."""
+    result = ArchiveJobResult.from_items([make_result(ArchiveStatus.SUCCEEDED), make_result(ArchiveStatus.FAILED)])
+
+    assert result.counts_by_status == {ArchiveStatus.SUCCEEDED: 1, ArchiveStatus.FAILED: 1}
+
+
+def test_item_result_rejects_negative_playlist_count():
+    """Playlist metadata cannot contain a negative item count."""
+    started_at = datetime(2026, 1, 1, tzinfo=UTC)
+    with pytest.raises(ValueError, match="playlist_item_count"):
+        ArchiveItemResult(
+            url="https://example.com/video",
+            mode=ArchiveMode.VIDEO,
+            preset="video_720p",
+            status=ArchiveStatus.SUCCEEDED,
+            started_at=started_at,
+            finished_at=started_at + timedelta(seconds=1),
+            playlist_item_count=-1,
+        )

@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -89,6 +90,7 @@ class ArchiveItemResult:
         finished_at: Attempt terminal time in UTC.
         item_id: Stable identifier for this item result.
         attempt_id: Unique identifier for this attempt.
+        playlist_item_count: Number of playlist entries represented by this result.
     """
 
     url: str
@@ -103,6 +105,7 @@ class ArchiveItemResult:
     output_paths: tuple[Path, ...] = ()
     item_id: UUID = field(default_factory=uuid4)
     attempt_id: UUID = field(default_factory=uuid4)
+    playlist_item_count: int | None = None
 
     def __post_init__(self) -> None:
         """Validate terminal result invariants."""
@@ -112,6 +115,8 @@ class ArchiveItemResult:
             raise ValueError("url must not be blank")
         if self.finished_at < self.started_at:
             raise ValueError("finished_at must not be earlier than started_at")
+        if self.playlist_item_count is not None and self.playlist_item_count < 0:
+            raise ValueError("playlist_item_count must not be negative")
 
 
 @dataclass(frozen=True, slots=True)
@@ -142,6 +147,14 @@ class ArchiveJobResult:
     def has_failure(self) -> bool:
         """Return whether any item requires attention or retry."""
         return any(item.status in {ArchiveStatus.FAILED, ArchiveStatus.PARTIAL, ArchiveStatus.CANCELLED, ArchiveStatus.TIMED_OUT} for item in self.items)
+
+    @property
+    def counts_by_status(self) -> Mapping[ArchiveStatus, int]:
+        """Return the number of item results for each observed status."""
+        counts: dict[ArchiveStatus, int] = {}
+        for item in self.items:
+            counts[item.status] = counts.get(item.status, 0) + 1
+        return counts
 
     @property
     def exit_code(self) -> int:
