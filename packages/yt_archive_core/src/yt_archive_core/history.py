@@ -128,6 +128,7 @@ class HistoryStore:
             History records, ordered from oldest to newest when no limit is set.
 
         Raises:
+            OSError: If the canonical history file cannot be read.
             ValueError: If a line is not valid JSON or does not match the schema.
         """
         if limit is not None and limit < 0:
