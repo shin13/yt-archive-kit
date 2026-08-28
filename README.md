@@ -21,7 +21,7 @@ MCP and macOS adapters remain deferred until the core contract is stable.
 Requirements: Python 3.11+ and [uv](https://docs.astral.sh/uv/).
 
 ```bash
-uv sync
+uv sync --package ytak-cli --extra download
 uv run pytest
 uv run ruff check .
 uv run --package ytak-cli ytak --help
@@ -45,7 +45,7 @@ uv run --package ytak-cli ytak archive --preset video_720p --output /path/to/out
 uv run --package ytak-cli ytak archive --preset video_720p --cookie-file /path/to/cookies.txt
 ```
 
-`yt-dlp` must be available on `PATH` for a real archive run. ffmpeg is required when the selected preset needs external conversion or post-processing.
+The `download` extra installs `yt-dlp` for real archive runs. ffmpeg must also be available on `PATH` when the selected preset needs external conversion or post-processing.
 
 ## History
 
