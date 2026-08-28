@@ -3,6 +3,8 @@
 
 import io
 import json
+import subprocess
+import sys
 from uuid import uuid4
 
 from ytak_cli.bridge import serve
@@ -85,3 +87,28 @@ def test_bridge_inspect_without_fixture_is_explicitly_unavailable():
     assert response["ok"] is True
     assert response["payload"]["status"] == "failed"
     assert response["payload"]["error_code"] == "inspection_unavailable"
+
+
+def test_bridge_module_process_handles_inspect_request():
+    """The installed bridge executable returns one response without traceback."""
+    request = {
+        "protocol_version": 1,
+        "request_id": str(uuid4()),
+        "operation": "inspect",
+        "payload": {
+            "url": "https://example.com/video",
+            "fixture_metadata": {"title": "Example", "channel": "Channel"},
+        },
+    }
+
+    process = subprocess.run(
+        [sys.executable, "-m", "ytak_cli.bridge"],
+        input=json.dumps(request) + "\n",
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert process.returncode == 0
+    assert process.stderr == ""
+    assert json.loads(process.stdout)["payload"]["metadata"]["channel"] == "Channel"
