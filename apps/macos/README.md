@@ -1,7 +1,7 @@
 # macOS app
 
 This directory contains a minimal native SwiftUI app using the same core contract as the CLI.
-Metadata inspection is connected through the local `ytak-bridge`; archive execution remains prototype-only.
+Metadata inspection and dry-run preview are connected through the local `ytak-bridge`; archive execution remains prototype-only.
 
 The first product direction is a compact normal main-window app rather than a menu bar utility. The
 app supports one URL per Add action, metadata inspection, queue preview, per-item output selection,

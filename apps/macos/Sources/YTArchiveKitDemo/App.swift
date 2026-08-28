@@ -1,5 +1,5 @@
-// Path: apps/macos/Sources/YTArchiveKitDemo/main.swift
-// Brief: Provide a small interactive SwiftUI prototype for product feedback.
+// Path: apps/macos/Sources/YTArchiveKitDemo/App.swift
+// Brief: Provide the SwiftUI archive queue and core-backed preview UI.
 
 import AppKit
 import SwiftUI
@@ -22,6 +22,7 @@ struct QueueItem: Identifiable {
     var channel: String
     var playlist: String?
     var presets: Set<Preset>
+    var variantIDs: [Preset: UUID]
     var status: ItemStatus = .queued
     var errorMessage: String?
 
@@ -122,6 +123,9 @@ struct ContentView: View {
     @State private var audioRoot = Preset.audio.defaultOutputRoot
     @State private var appearance: Appearance = .system
     @State private var showingPreview = false
+    @State private var previewPayload: PreviewPayload?
+    @State private var previewError: String?
+    @State private var previewLoading = false
     @State private var showingAbout = false
     @FocusState private var isURLFieldFocused: Bool
     private let archiveClient = BridgeArchiveClient()
@@ -155,7 +159,10 @@ struct ContentView: View {
             PreviewView(
                 queue: queue,
                 videoRoot: videoRoot,
-                audioRoot: audioRoot
+                audioRoot: audioRoot,
+                payload: previewPayload,
+                isLoading: previewLoading,
+                errorMessage: previewError
             )
         }
         .sheet(isPresented: $showingAbout) {
@@ -264,6 +271,9 @@ struct ContentView: View {
                                                 $item.wrappedValue.presets.remove(preset)
                                             } else {
                                                 $item.wrappedValue.presets.insert(preset)
+                                                if $item.wrappedValue.variantIDs[preset] == nil {
+                                                    $item.wrappedValue.variantIDs[preset] = UUID()
+                                                }
                                             }
                                         } label: {
                                             Label(preset.shortName, systemImage: $item.wrappedValue.presets.contains(preset) ? "checkmark.square.fill" : "square")
@@ -308,10 +318,8 @@ struct ContentView: View {
             storageRow(for: .audio, path: audioRoot)
             HStack {
                 Spacer()
-                Button("Preview") {
-                    showingPreview = true
-                }
-                .disabled(queue.isEmpty)
+                Button("Preview", action: loadPreview)
+                    .disabled(queue.isEmpty || !queue.contains(where: { $0.status == .queued }))
                 Button("Archive", action: runMockArchive)
                     .buttonStyle(.borderedProminent)
                     .disabled(queue.isEmpty || queue.contains(where: { $0.status == .archiving || $0.status == .inspecting }))
@@ -355,6 +363,7 @@ struct ContentView: View {
                 channel: "Resolving metadata…",
                 playlist: nil,
                 presets: [.video],
+                variantIDs: [.video: UUID()],
                 status: .inspecting
             )
         )
@@ -375,6 +384,37 @@ struct ContentView: View {
                 queue[index].status = .failed
                 queue[index].errorMessage = error.localizedDescription
             }
+        }
+    }
+
+    private func previewPlans() -> [PreviewPlanRequest] {
+        queue.compactMap { item in
+            guard item.status == .queued else { return nil }
+            let variants = item.presets.sorted { $0.rawValue < $1.rawValue }.map { preset in
+                PreviewVariantRequest(
+                    variantID: item.variantIDs[preset] ?? UUID(),
+                    mode: preset == .video ? "video" : "audio",
+                    preset: preset == .video ? "video_720p" : "audio_mp3"
+                )
+            }
+            return PreviewPlanRequest(itemID: item.id, url: item.url, variants: variants)
+        }
+    }
+
+    private func loadPreview() {
+        let plans = previewPlans()
+        guard !plans.isEmpty else { return }
+        previewPayload = nil
+        previewError = nil
+        previewLoading = true
+        showingPreview = true
+        Task { @MainActor in
+            do {
+                previewPayload = try await archiveClient.preview(plans: plans)
+            } catch {
+                previewError = error.localizedDescription
+            }
+            previewLoading = false
         }
     }
 
@@ -419,11 +459,10 @@ struct PreviewView: View {
     let queue: [QueueItem]
     let videoRoot: String
     let audioRoot: String
+    let payload: PreviewPayload?
+    let isLoading: Bool
+    let errorMessage: String?
     @Environment(\.dismiss) private var dismiss
-
-    private func destinationRoot(for preset: Preset) -> String {
-        preset == .video ? videoRoot : audioRoot
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -436,21 +475,37 @@ struct PreviewView: View {
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Nothing will be downloaded. This is the plan the app would execute.")
+                    Text("Nothing will be downloaded. This is the plan the core would execute.")
                         .foregroundStyle(.secondary)
-                    LabeledContent("Items", value: "\(queue.count)")
-                    Divider()
-                    ForEach(queue) { item in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Label(item.title, systemImage: "link")
-                            Text(item.presets.map(\.rawValue).sorted().joined(separator: " + "))
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(.secondary)
-                            ForEach(Preset.allCases.filter { item.presets.contains($0) }) { preset in
-                                Text("\(item.channel)\(item.playlist.map { " · \($0)" } ?? "") → \(item.destination(root: destinationRoot(for: preset)))")
+                    if isLoading {
+                        ProgressView("Loading core preview…")
+                    } else if let errorMessage {
+                        Label(errorMessage, systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(.red)
+                    } else if let payload {
+                        LabeledContent("Items", value: "\(payload.parents.count)")
+                        Divider()
+                        ForEach(Array(payload.items.enumerated()), id: \.offset) { _, item in
+                            let queueItem = queue.first { $0.id == item.itemID }
+                            VStack(alignment: .leading, spacing: 2) {
+                                Label(queueItem?.title ?? item.url, systemImage: "link")
+                                Text("\(item.preset) · \(item.status)")
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(.secondary)
+                                Text(queueItem?.channel ?? item.url)
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
-                                    .lineLimit(1)
+                                if let queueItem {
+                                    Text("→ \(queueItem.destination(root: item.mode == "video" ? videoRoot : audioRoot))")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                                if let message = item.message {
+                                    Text(message)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
                             }
                         }
                     }
