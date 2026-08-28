@@ -23,6 +23,7 @@ Repository = "https://github.com/shin13/yt-archive-kit"
 
 [project.scripts]
 ytak = "ytak_cli.__main__:main"
+ytak-bridge = "ytak_cli.bridge:main"
 
 [build-system]
 requires = ["hatchling"]

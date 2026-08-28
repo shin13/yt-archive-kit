@@ -1,0 +1,36 @@
+# Path: tests/test_bridge.py
+# Brief: Verify the local bridge process contract.
+
+import io
+import json
+from uuid import uuid4
+
+from ytak_cli.bridge import serve
+
+
+def test_bridge_returns_one_not_implemented_response_per_request():
+    """Known operations receive a structured response without fake execution."""
+    request_id = uuid4()
+    input_stream = io.StringIO(
+        json.dumps({"protocol_version": 1, "request_id": str(request_id), "operation": "inspect", "payload": {}})
+        + "\n"
+    )
+    output_stream = io.StringIO()
+
+    serve(input_stream, output_stream)
+
+    response = json.loads(output_stream.getvalue())
+    assert response["request_id"] == str(request_id)
+    assert response["ok"] is False
+    assert response["error"]["code"] == "not_implemented"
+
+
+def test_bridge_returns_protocol_error_for_malformed_input():
+    """Malformed input produces a machine-readable error and no traceback."""
+    output_stream = io.StringIO()
+
+    serve(io.StringIO("not-json\n"), output_stream)
+
+    response = json.loads(output_stream.getvalue())
+    assert response["request_id"] == "00000000-0000-0000-0000-000000000000"
+    assert response["error"]["code"] == "invalid_request"
