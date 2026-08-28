@@ -7,10 +7,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import Literal, Protocol
 
 from yt_archive_core.config import ArchiveConfig
 from yt_archive_core.domain import ArchiveRequest
+
+ProcessEvent = Literal["started", "completed"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,6 +40,7 @@ class ProcessItemResult:
     partial_failure: bool = False
     playlist_index: int | None = None
     playlist_item_count: int | None = None
+    event: ProcessEvent = "completed"
 
 
 class ProcessTimeoutError(TimeoutError):

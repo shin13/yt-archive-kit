@@ -40,6 +40,7 @@ def test_video_command_contains_video_options():
     assert "--cookies" in command
     assert "--ignore-errors" in command
     assert "--print" in command
+    assert "before_dl:YTAK_ITEM_START\\t%(webpage_url)s\\t%(filepath)s\\t%(playlist_index)s\\t%(n_entries)s" in command
     assert "after_move:YTAK_ITEM\\t%(webpage_url)s\\t%(filepath)s\\t%(playlist_index)s\\t%(n_entries)s" in command
     assert "/tmp/ytak/video" in command[command.index("-o") + 1]
     assert "/tmp/ytak/video.txt" in command[command.index("--download-archive") + 1]

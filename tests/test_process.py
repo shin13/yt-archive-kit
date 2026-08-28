@@ -164,6 +164,30 @@ def test_downloader_parses_tab_item_observations(tmp_path: Path):
     assert result.item_results[0].playlist_item_count == 5
 
 
+def test_downloader_pairs_start_and_completion_events(tmp_path: Path):
+    """A started item without completion retains its exact URL."""
+    config = make_config(tmp_path)
+
+    class EventRunner(FakeRunner):
+        """Return start events with only one completion."""
+
+        def run(self, command: list[str], timeout_seconds: float | None = None, cwd: Path | None = None) -> ProcessResult:
+            """Return simulated before-download and after-move events."""
+            return ProcessResult(
+                0,
+                "YTAK_ITEM_START\thttps://example.com/one\tignored\t1\t2\n"
+                "YTAK_ITEM_START\thttps://example.com/two\tignored\t2\t2\n"
+                "YTAK_ITEM\thttps://example.com/one\t/tmp/one.mp4\t1\t2",
+                "",
+            )
+
+    result = YtDlpDownloader(runner=EventRunner()).download(make_request(), config)
+
+    assert [item.url for item in result.item_results] == ["https://example.com/one", "https://example.com/two"]
+    assert result.item_results[1].partial_failure
+    assert result.item_results[1].returncode == 1
+
+
 def test_subprocess_runner_translates_timeout(monkeypatch):
     """The subprocess adapter stops a command that exceeds its timeout."""
     with pytest.raises(ProcessTimeoutError, match="timed out"):

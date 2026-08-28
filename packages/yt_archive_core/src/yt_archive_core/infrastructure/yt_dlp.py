@@ -53,6 +53,7 @@ class YtDlpCommandBuilder:
         if config.cookie_file is not None:
             command.extend(["--cookies", str(config.cookie_file)])
         command.append("--ignore-errors")
+        command.extend(["--print", "before_dl:YTAK_ITEM_START\\t%(webpage_url)s\\t%(filepath)s\\t%(playlist_index)s\\t%(n_entries)s"])
         command.extend(["--print", "after_move:YTAK_ITEM\\t%(webpage_url)s\\t%(filepath)s\\t%(playlist_index)s\\t%(n_entries)s"])
         command.append(request.url)
         return command

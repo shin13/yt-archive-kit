@@ -13,7 +13,7 @@ from yt_archive_core.infrastructure.diagnostics import is_archive_skipped
 from yt_archive_core.infrastructure.item_parser import parse_item_observations
 from yt_archive_core.infrastructure.process import SubprocessRunner
 from yt_archive_core.infrastructure.yt_dlp import YtDlpCommandBuilder
-from yt_archive_core.ports import ProcessResult, ProcessRunnerPort
+from yt_archive_core.ports import ProcessItemResult, ProcessResult, ProcessRunnerPort
 
 
 class YtDlpDownloader:
@@ -51,13 +51,14 @@ class YtDlpDownloader:
         before = _file_snapshot(config.output_root)
         result = self._runner.run(command, timeout_seconds=config.timeout_seconds, cwd=config.output_root)
         after = _file_snapshot(config.output_root)
+        events = parse_item_observations(result.stdout)
         return ProcessResult(
             result.returncode,
             result.stdout,
             result.stderr,
             tuple(sorted(path for path, signature in after.items() if before.get(path) != signature)),
             is_archive_skipped(result.stdout, result.stderr),
-            parse_item_observations(result.stdout),
+            _pair_item_events(events, result.returncode),
         )
 
 
@@ -68,3 +69,31 @@ def _file_snapshot(root: Path) -> dict[Path, tuple[int, int]]:
         for path in root.rglob("*")
         if path.is_file() and not path.is_symlink() and path.stat().st_size > 0
     }
+
+
+def _pair_item_events(events: tuple[ProcessItemResult, ...], process_returncode: int) -> tuple[ProcessItemResult, ...]:
+    """Pair start and completion events, preserving failures without completion."""
+    starts = [event for event in events if event.event == "started"]
+    completions = [event for event in events if event.event == "completed"]
+    if not starts:
+        return events
+    paired: list[ProcessItemResult] = []
+    for start in starts:
+        completion = next(
+            (event for event in completions if event.playlist_index == start.playlist_index and event.url == start.url),
+            None,
+        )
+        if completion is not None:
+            paired.append(completion)
+        else:
+            paired.append(
+                ProcessItemResult(
+                    url=start.url,
+                    returncode=process_returncode or 1,
+                    stderr="Playlist item produced no completion event.",
+                    partial_failure=True,
+                    playlist_index=start.playlist_index,
+                    playlist_item_count=start.playlist_item_count,
+                )
+            )
+    return tuple(paired)
