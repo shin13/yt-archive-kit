@@ -63,6 +63,7 @@ def test_archive_ctrl_c_cancels_real_cli_subprocess_without_network(tmp_path: Pa
     environment = os.environ.copy()
     environment["PATH"] = f"{fake_bin}{os.pathsep}{environment['PATH']}"
     environment["HOME"] = str(tmp_path / "home")
+    environment["YTAK_DATA_HOME"] = str(tmp_path / "ytak-data")
 
     process = subprocess.Popen(
         [
@@ -89,7 +90,7 @@ def test_archive_ctrl_c_cancels_real_cli_subprocess_without_network(tmp_path: Pa
     assert process.returncode == 1
     assert "cancelled" in stdout
     assert stderr == ""
-    history = tmp_path / "home" / "Library" / "Application Support" / "ytak" / "history.jsonl"
+    history = tmp_path / "ytak-data" / "history.jsonl"
     assert '"status":"cancelled"' in history.read_text(encoding="utf-8")
 
 
