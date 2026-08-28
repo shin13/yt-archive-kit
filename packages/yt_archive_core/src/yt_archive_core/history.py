@@ -130,6 +130,8 @@ class HistoryStore:
         Raises:
             ValueError: If a line is not valid JSON or does not match the schema.
         """
+        if limit is not None and limit < 0:
+            raise ValueError("limit must not be negative")
         if not self.jsonl_path.exists():
             return []
         records: list[HistoryRecord] = []

@@ -112,7 +112,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "history":
         jsonl_path, markdown_path = _history_paths()
         store = HistoryStore(jsonl_path, markdown_path)
-        records = store.read(limit=args.limit)
+        try:
+            records = store.read(limit=args.limit)
+        except ValueError as error:
+            print(f"Error: {error}", file=sys.stderr)
+            return 2
         if args.format == "json":
             sys.stdout.write(records_as_json(records))
         else:
