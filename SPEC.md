@@ -2,7 +2,7 @@
 
 ## 目標
 
-將舊版 `/path/to/legacy-repository` 的下載能力重建為可測試、可重複執行、local-first 的 `ytak` 工具。
+將既有 downloader 的下載能力重建為可測試、可重複執行、local-first 的 `ytak` 工具。
 
 核心原則：
 
@@ -174,7 +174,7 @@ ArchiveConfig
 
 規則：
 
-- 預設 output path 必須跨平台；不得硬編碼 `/path/to/local-user-home/...`。
+- 預設 output path 必須跨平台；不得硬編碼使用者本機路徑。
 - cookie path 必須是外部 runtime path，且不得將 cookie 內容載入 log 或結果。
 - 設定模型要拒絕不合理值，例如負數 timeout、空 preset、空 output root。
 - Schema 變更需同步更新測試與簡短文件；不要保留未說明的隱式相容行為。

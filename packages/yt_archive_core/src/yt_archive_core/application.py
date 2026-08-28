@@ -44,7 +44,9 @@ class ArchiveService:
         self._downloader = downloader
         self._history_store = history_store
 
-    def run(self, requests: list[ArchiveRequest], config: ArchiveConfig, job_id: UUID | None = None) -> ArchiveJobResult:
+    def run(
+        self, requests: list[ArchiveRequest], config: ArchiveConfig, job_id: UUID | None = None
+    ) -> ArchiveJobResult:
         """Run requests in order and persist each terminal item result.
 
         Args:
@@ -65,12 +67,17 @@ class ArchiveService:
         for request in requests:
             item_results = self._run_one(request, config)
             results.extend(item_results)
-            for result in item_results:
-                try:
-                    self._history_store.append(self._to_history_record(result, resolved_job_id))
-                except (OSError, ValueError) as error:
-                    partial_result = ArchiveJobResult(job_id=resolved_job_id, items=tuple(results))
-                    raise ArchiveHistoryError(str(error), partial_result) from error
+            try:
+                records = [self._to_history_record(result, resolved_job_id) for result in item_results]
+                append_many = getattr(self._history_store, "append_many", None)
+                if append_many is not None:
+                    append_many(records)
+                else:
+                    for record in records:
+                        self._history_store.append(record)
+            except (OSError, ValueError) as error:
+                partial_result = ArchiveJobResult(job_id=resolved_job_id, items=tuple(results))
+                raise ArchiveHistoryError(str(error), partial_result) from error
         return ArchiveJobResult(job_id=resolved_job_id, items=tuple(results))
 
     @staticmethod
@@ -153,8 +160,10 @@ class ArchiveService:
                 ),
             )
         )
-        if process_result.item_results and process_result.returncode != 0 and all(
-            observation.returncode == 0 for observation in observations
+        if (
+            process_result.item_results
+            and process_result.returncode != 0
+            and all(observation.returncode == 0 for observation in observations)
         ):
             observations.append(
                 ProcessItemResult(
@@ -169,8 +178,16 @@ class ArchiveService:
             (observation.playlist_item_count or 0 for observation in observations),
             default=0,
         )
-        observed_indexes = {observation.playlist_index for observation in observations if observation.playlist_index is not None}
-        if process_result.returncode == 0 and declared_count and len(observed_indexes) < declared_count and observed_indexes:
+        observed_indexes = {
+            observation.playlist_index for observation in observations if observation.playlist_index is not None
+        }
+        skipped_count = sum(1 for observation in observations if observation.archive_skipped)
+        if (
+            process_result.returncode == 0
+            and declared_count
+            and len(observed_indexes) + skipped_count < declared_count
+            and observed_indexes
+        ):
             observations.append(
                 ProcessItemResult(
                     url=request.url,
@@ -197,7 +214,9 @@ class ArchiveService:
         """Convert one process observation into a terminal item result."""
         succeeded = observation.returncode == 0
         skipped = succeeded and observation.archive_skipped
-        diagnostic = None if succeeded else classify_failure(observation.stderr, observation.stdout, observation.returncode)
+        diagnostic = (
+            None if succeeded else classify_failure(observation.stderr, observation.stdout, observation.returncode)
+        )
         output_missing = succeeded and not skipped and not observation.output_paths
         status = (
             ArchiveStatus.FAILED

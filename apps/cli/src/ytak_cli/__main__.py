@@ -28,6 +28,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     subparsers.add_parser("list", help="List queued URLs")
     subparsers.add_parser("clear", help="Clear the queue")
+    subparsers.add_parser("paths", help="Show queue, archive, and history locations")
 
     archive_parser = subparsers.add_parser("archive", help="Archive queued URLs")
     archive_parser.add_argument("--preset", choices=("video_720p", "audio_mp3"), required=True)
@@ -44,6 +45,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 def _data_root() -> Path:
     """Return the platform-appropriate ytak data directory."""
+    override = os.environ.get("YTAK_DATA_HOME")
+    if override:
+        return Path(override).expanduser()
     if sys.platform == "darwin":
         return Path.home() / "Library" / "Application Support" / "ytak"
     return Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "ytak"
@@ -59,7 +63,9 @@ def _history_paths() -> tuple[Path, Path]:
     return data_root / "history.jsonl", data_root / "history.md"
 
 
-def _archive_config(preset: PresetName, output: Path | None, cookie_file: Path | None, timeout: float | None, dry_run: bool) -> ArchiveConfig:
+def _archive_config(
+    preset: PresetName, output: Path | None, cookie_file: Path | None, timeout: float | None, dry_run: bool
+) -> ArchiveConfig:
     """Build archive configuration from validated CLI options."""
     mode_name = "video" if preset == "video_720p" else "audio"
     output_root = output or _data_root() / "archives" / mode_name
@@ -80,6 +86,20 @@ def _print_archive_summary(result: ArchiveJobResult) -> None:
         if item.message:
             print(f"  {item.message}")
     print(f"Summary: {result.status.value}; {len(result.items)} item(s)")
+
+
+def _print_paths(queue_file: Path) -> None:
+    """Print the concrete local paths used by the CLI."""
+    data_root = _data_root()
+    history_jsonl, history_markdown = _history_paths()
+    print(f"data_root: {data_root}")
+    print(f"queue: {queue_file.expanduser().resolve()}")
+    print(f"video_archive: {data_root / 'archives' / 'video'}")
+    print(f"audio_archive: {data_root / 'archives' / 'audio'}")
+    print(f"video_archive_index: {data_root / 'archives' / 'video.txt'}")
+    print(f"audio_archive_index: {data_root / 'archives' / 'audio.txt'}")
+    print(f"history_jsonl: {history_jsonl}")
+    print(f"history_markdown: {history_markdown}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -108,6 +128,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Error: {error}", file=sys.stderr)
             return 2
         print("Queue cleared")
+        return 0
+    if args.command == "paths":
+        _print_paths(args.queue_file)
         return 0
     if args.command == "archive":
         preset: PresetName = args.preset

@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 
 from yt_archive_core.config import ArchiveConfig
@@ -19,7 +20,9 @@ from yt_archive_core.ports import ProcessItemResult, ProcessResult, ProcessRunne
 class YtDlpDownloader:
     """Build and execute yt-dlp commands through an injected process port."""
 
-    def __init__(self, runner: ProcessRunnerPort | None = None, command_builder: YtDlpCommandBuilder | None = None) -> None:
+    def __init__(
+        self, runner: ProcessRunnerPort | None = None, command_builder: YtDlpCommandBuilder | None = None
+    ) -> None:
         """Initialize the downloader adapter.
 
         Args:
@@ -47,6 +50,8 @@ class YtDlpDownloader:
         command = self._command_builder.build(request, config)
         if config.dry_run:
             return ProcessResult(returncode=0, stdout="", stderr="")
+        if shutil.which("ffmpeg") is None:
+            raise FileNotFoundError("ffmpeg is required for archive processing; install it and ensure it is on PATH")
         config.output_root.mkdir(parents=True, exist_ok=True)
         config.archive_file.parent.mkdir(parents=True, exist_ok=True)
         before = _file_snapshot(config.output_root)

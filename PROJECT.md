@@ -1,7 +1,7 @@
 # Project: YT Archive Kit
 
 建立日期：2026-08-28
-專案資料夾：`/path/to/yt-archive-kit`
+專案資料夾：repository root
 
 ## Goal
 
@@ -26,9 +26,7 @@
 
 1. User's latest explicit instruction
 2. `PROJECT.md`
-3. `STATE.md`
-4. `MEMORY.md`
-5. Code and supporting docs
+3. Code and supporting docs
 
 ## Current files
 

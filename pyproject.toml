@@ -13,6 +13,9 @@ ytak-cli = { workspace = true }
 [tool.uv.workspace]
 members = ["packages/yt_archive_core", "apps/cli"]
 
+[tool.uv]
+package = false
+
 [dependency-groups]
 dev = ["pytest>=8.0", "ruff>=0.11"]
 
@@ -21,3 +24,4 @@ line-length = 120
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["integration: tests that contact real external services"]

@@ -33,7 +33,7 @@ def test_video_command_contains_video_options():
     """Video preset maps to video, subtitle, archive, retry, and cookie flags."""
     command = YtDlpCommandBuilder().build(make_request(), make_config())
     assert command[0] == "yt-dlp"
-    assert "best[height<=720]/best" in command
+    assert command[command.index("-f") + 1] == "bv*[height<=720]+ba/b[height<=720]"
     assert "--write-subs" in command
     assert "--embed-subs" in command
     assert "--download-archive" in command

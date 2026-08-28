@@ -48,6 +48,18 @@ def test_history_store_appends_jsonl_and_materializes_markdown(tmp_path: Path):
     assert "failed" in markdown
 
 
+def test_history_store_append_many_materializes_once(tmp_path: Path):
+    """Batch persistence refreshes the Markdown view only once."""
+    store = HistoryStore(tmp_path / "history.jsonl", tmp_path / "history.md")
+    records = [make_record(), make_record("failed")]
+
+    with patch.object(store, "materialize_markdown", wraps=store.materialize_markdown) as materialize:
+        store.append_many(records)
+
+    assert materialize.call_count == 1
+    assert store.read() == records
+
+
 def test_history_store_limit_returns_most_recent_records(tmp_path: Path):
     """The limit applies to the most recent records."""
     store = HistoryStore(tmp_path / "history.jsonl")
@@ -95,7 +107,10 @@ def test_cli_history_json_reads_local_history(tmp_path: Path):
     store.append(make_record())
     output = StringIO()
 
-    with patch("ytak_cli.__main__._history_paths", return_value=(store.jsonl_path, store.markdown_path)), redirect_stdout(output):
+    with (
+        patch("ytak_cli.__main__._history_paths", return_value=(store.jsonl_path, store.markdown_path)),
+        redirect_stdout(output),
+    ):
         exit_code = cli_main(["history", "--format", "json"])
 
     assert exit_code == 0

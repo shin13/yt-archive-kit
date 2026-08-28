@@ -2,7 +2,7 @@
 
 ## Start
 
-1. Read `AGENTS.md`, `PROJECT.md`, `MEMORY.md`, and `STATE.md`.
+1. Read `AGENTS.md`, `PROJECT.md`, and the relevant public documentation.
 2. Verify `git status` and inspect actual files before edits.
 3. Keep runtime data outside tracked source files.
 
@@ -25,4 +25,4 @@ Use `uv add` / `uv remove` for dependencies. Keep `uv.lock` committed once the p
 
 ## Closeout
 
-Update `STATE.md` and overwrite `HANDOFF.md` with current status, decisions, blockers, and next actions. Verify the file list and tests before claiming completion. Do not commit or push unless explicitly requested.
+Update public documentation when behavior or contributor instructions change. Verify the file list and tests before claiming completion. Do not commit or push unless explicitly requested.

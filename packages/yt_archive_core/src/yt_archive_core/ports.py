@@ -12,7 +12,7 @@ from typing import Literal, Protocol
 from yt_archive_core.config import ArchiveConfig
 from yt_archive_core.domain import ArchiveRequest
 
-ProcessEvent = Literal["started", "completed"]
+ProcessEvent = Literal["started", "completed", "skipped"]
 
 
 @dataclass(frozen=True, slots=True)

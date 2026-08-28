@@ -140,13 +140,17 @@ class ArchiveJobResult:
         if len(statuses) == 1:
             return next(iter(statuses))
         if statuses <= {ArchiveStatus.SUCCEEDED, ArchiveStatus.SKIPPED}:
-            return ArchiveStatus.PARTIAL if ArchiveStatus.SUCCEEDED in statuses else ArchiveStatus.SKIPPED
+            return ArchiveStatus.SUCCEEDED
         return ArchiveStatus.PARTIAL
 
     @property
     def has_failure(self) -> bool:
         """Return whether any item requires attention or retry."""
-        return any(item.status in {ArchiveStatus.FAILED, ArchiveStatus.PARTIAL, ArchiveStatus.CANCELLED, ArchiveStatus.TIMED_OUT} for item in self.items)
+        return any(
+            item.status
+            in {ArchiveStatus.FAILED, ArchiveStatus.PARTIAL, ArchiveStatus.CANCELLED, ArchiveStatus.TIMED_OUT}
+            for item in self.items
+        )
 
     @property
     def counts_by_status(self) -> Mapping[ArchiveStatus, int]:

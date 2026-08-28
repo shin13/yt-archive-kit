@@ -127,8 +127,9 @@ def test_history_read_os_error_returns_concise_error(tmp_path: Path, capsys):
     """Unreadable history files return a CLI error instead of a traceback."""
     history_jsonl = tmp_path / "history.jsonl"
     history_md = tmp_path / "history.md"
-    with patch("ytak_cli.__main__._history_paths", return_value=(history_jsonl, history_md)), patch(
-        "ytak_cli.__main__.HistoryStore.read", side_effect=OSError("history unavailable")
+    with (
+        patch("ytak_cli.__main__._history_paths", return_value=(history_jsonl, history_md)),
+        patch("ytak_cli.__main__.HistoryStore.read", side_effect=OSError("history unavailable")),
     ):
         exit_code = main(["history"])
 
@@ -151,3 +152,17 @@ def test_list_malformed_queue_returns_concise_error(tmp_path: Path, capsys):
     assert captured.out == ""
     assert captured.err.startswith("Error: Queue file is not valid JSON:")
     assert "Traceback" not in captured.err
+
+
+def test_paths_prints_runtime_locations(tmp_path: Path, monkeypatch, capsys):
+    """The paths command makes hidden local storage discoverable."""
+    monkeypatch.setenv("YTAK_DATA_HOME", str(tmp_path / "data"))
+
+    exit_code = main(["--queue-file", str(tmp_path / "queue.json"), "paths"])
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert f"data_root: {tmp_path / 'data'}" in captured.out
+    assert f"queue: {tmp_path / 'queue.json'}" in captured.out
+    assert f"history_jsonl: {tmp_path / 'data' / 'history.jsonl'}" in captured.out
+    assert captured.err == ""

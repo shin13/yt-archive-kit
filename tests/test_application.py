@@ -152,8 +152,16 @@ def test_service_detects_missing_playlist_completion_event(tmp_path: Path):
     output_path = tmp_path / "first.mp4"
     output_path.write_bytes(b"first")
     observations = (
-        ProcessItemResult("https://example.com/first", 0, output_paths=(output_path,), playlist_index=1, playlist_item_count=3),
-        ProcessItemResult("https://example.com/third", 0, output_paths=(tmp_path / "third.mp4",), playlist_index=3, playlist_item_count=3),
+        ProcessItemResult(
+            "https://example.com/first", 0, output_paths=(output_path,), playlist_index=1, playlist_item_count=3
+        ),
+        ProcessItemResult(
+            "https://example.com/third",
+            0,
+            output_paths=(tmp_path / "third.mp4",),
+            playlist_index=3,
+            playlist_item_count=3,
+        ),
     )
     store = HistoryStore(tmp_path / "history.jsonl")
     service = ArchiveService(FakeDownloader([ProcessResult(0, "", "", item_results=observations)]), store)
@@ -165,10 +173,41 @@ def test_service_detects_missing_playlist_completion_event(tmp_path: Path):
     assert result.status is ArchiveStatus.PARTIAL
 
 
+def test_service_counts_archive_skips_in_playlist_completion(tmp_path: Path):
+    """Already archived playlist entries do not create a false partial failure."""
+    output_path = tmp_path / "new.mp4"
+    output_path.write_bytes(b"new")
+    observations = (
+        ProcessItemResult(
+            "https://www.youtube.com/watch?v=old1", 0, archive_skipped=True, event="skipped", playlist_item_count=3
+        ),
+        ProcessItemResult(
+            "https://example.com/new", 0, output_paths=(output_path,), playlist_index=3, playlist_item_count=3
+        ),
+        ProcessItemResult(
+            "https://www.youtube.com/watch?v=old2", 0, archive_skipped=True, event="skipped", playlist_item_count=3
+        ),
+    )
+    store = HistoryStore(tmp_path / "history.jsonl")
+    service = ArchiveService(FakeDownloader([ProcessResult(0, "", "", item_results=observations)]), store)
+
+    result = service.run([make_request("https://example.com/playlist")], make_config(tmp_path))
+
+    assert [item.status for item in result.items] == [
+        ArchiveStatus.SKIPPED,
+        ArchiveStatus.SUCCEEDED,
+        ArchiveStatus.SKIPPED,
+    ]
+    assert result.status is ArchiveStatus.SUCCEEDED
+    assert result.exit_code == 0
+
+
 def test_service_preserves_archive_skip(tmp_path: Path):
     """A successful archive skip remains distinct from a new download."""
     store = HistoryStore(tmp_path / "history.jsonl")
-    downloader = FakeDownloader([ProcessResult(0, "has already been recorded in the archive", "", archive_skipped=True)])
+    downloader = FakeDownloader(
+        [ProcessResult(0, "has already been recorded in the archive", "", archive_skipped=True)]
+    )
     service = ArchiveService(downloader, store)
 
     result = service.run([make_request()], make_config(tmp_path))

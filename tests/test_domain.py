@@ -80,6 +80,15 @@ def test_all_skipped_is_skipped():
     assert result.exit_code == 0
 
 
+def test_success_and_skipped_items_are_a_successful_job():
+    """A repeat run with both new and archived items is successful."""
+    result = ArchiveJobResult.from_items([make_result(ArchiveStatus.SUCCEEDED), make_result(ArchiveStatus.SKIPPED)])
+
+    assert result.status is ArchiveStatus.SUCCEEDED
+    assert not result.has_failure
+    assert result.exit_code == 0
+
+
 def test_job_result_exposes_status_counts():
     """Job results expose counts needed by CLI and adapters."""
     result = ArchiveJobResult.from_items([make_result(ArchiveStatus.SUCCEEDED), make_result(ArchiveStatus.FAILED)])

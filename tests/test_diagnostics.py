@@ -26,3 +26,11 @@ def test_classify_unknown_failure_keeps_compact_tail():
     diagnostic = classify_failure("one\ntwo\nthree", "", 1)
     assert diagnostic.error_code == "process_failed"
     assert diagnostic.message == "two\nthree"
+
+
+def test_classify_failure_prefers_stderr_over_progress_stdout():
+    """Progress output must not hide the actual downloader error."""
+    diagnostic = classify_failure("ERROR: Requested format is not available", "progress\nnoise", 1)
+
+    assert diagnostic.error_code == "format_unavailable"
+    assert diagnostic.message == "ERROR: Requested format is not available"

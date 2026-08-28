@@ -11,3 +11,9 @@ __pycache__/
 data/
 cookies*.txt
 *.archive
+
+# Private development notes
+MEMORY.md
+STATE.md
+HANDOFF.md
+docs/CODE_REVIEW.md

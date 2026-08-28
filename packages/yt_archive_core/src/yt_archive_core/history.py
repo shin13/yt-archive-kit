@@ -111,9 +111,23 @@ class HistoryStore:
             OSError: If either history file cannot be written.
             ValueError: If the existing JSONL contains an invalid record.
         """
+        self.append_many([record])
+
+    def append_many(self, records: list[HistoryRecord]) -> None:
+        """Append records in one durable write and refresh Markdown once.
+
+        Args:
+            records: Terminal archive attempts to persist in order.
+
+        Raises:
+            OSError: If either history file cannot be written.
+            ValueError: If the existing JSONL contains an invalid record.
+        """
+        if not records:
+            return
         self.jsonl_path.parent.mkdir(parents=True, exist_ok=True)
         with self.jsonl_path.open("a", encoding="utf-8") as file:
-            file.write(record.model_dump_json() + "\n")
+            file.writelines(record.model_dump_json() + "\n" for record in records)
             file.flush()
             os.fsync(file.fileno())
         self.materialize_markdown()

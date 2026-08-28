@@ -45,7 +45,9 @@ def load_queue(path: Path) -> list[str]:
     try:
         document = QueueDocument.model_validate(data)
     except ValidationError as error:
-        raise ValueError(f"Queue file must use schema_version={QUEUE_SCHEMA_VERSION} with an items list: {path}") from error
+        raise ValueError(
+            f"Queue file must use schema_version={QUEUE_SCHEMA_VERSION} with an items list: {path}"
+        ) from error
     return _normalize_urls(document.items)
 
 

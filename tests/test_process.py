@@ -93,6 +93,14 @@ def test_downloader_dry_run_does_not_call_runner(tmp_path: Path):
     assert not config.output_root.exists()
 
 
+def test_downloader_fails_before_process_when_ffmpeg_is_missing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Real archive runs fail fast when the muxing tool is unavailable."""
+    monkeypatch.setattr("yt_archive_core.infrastructure.downloader.shutil.which", lambda name: None)
+
+    with pytest.raises(FileNotFoundError, match="ffmpeg"):
+        YtDlpDownloader(runner=FakeRunner()).download(make_request(), make_config(tmp_path))
+
+
 def test_downloader_reports_new_output_paths(tmp_path: Path):
     """New files below output root are returned with the process result."""
     config = make_config(tmp_path)
@@ -120,7 +128,9 @@ def test_downloader_ignores_empty_output_files(tmp_path: Path):
     class EmptyRunner(FakeRunner):
         """Create an empty output file."""
 
-        def run(self, command: list[str], timeout_seconds: float | None = None, cwd: Path | None = None) -> ProcessResult:
+        def run(
+            self, command: list[str], timeout_seconds: float | None = None, cwd: Path | None = None
+        ) -> ProcessResult:
             """Write an empty file below the working directory."""
             assert cwd is not None
             (cwd / "empty.mp4").touch()
@@ -131,21 +141,22 @@ def test_downloader_ignores_empty_output_files(tmp_path: Path):
     assert result.output_paths == ()
 
 
-def test_downloader_parses_structured_item_observations(tmp_path: Path):
-    """Structured item lines are exposed alongside the process result."""
+def test_downloader_ignores_obsolete_json_item_observations(tmp_path: Path):
+    """The parser accepts only the producer's tab-delimited protocol."""
     config = make_config(tmp_path)
 
     class ItemRunner(FakeRunner):
         """Return one structured item observation."""
 
-        def run(self, command: list[str], timeout_seconds: float | None = None, cwd: Path | None = None) -> ProcessResult:
+        def run(
+            self, command: list[str], timeout_seconds: float | None = None, cwd: Path | None = None
+        ) -> ProcessResult:
             """Return an item event in mixed process output."""
             return ProcessResult(0, 'progress\nYTAK_ITEM\t{"url":"https://example.com/item"}', "")
 
     result = YtDlpDownloader(runner=ItemRunner()).download(make_request(), config)
 
-    assert len(result.item_results) == 1
-    assert result.item_results[0].url == "https://example.com/item"
+    assert result.item_results == ()
 
 
 def test_downloader_parses_tab_item_observations(tmp_path: Path):
@@ -155,7 +166,9 @@ def test_downloader_parses_tab_item_observations(tmp_path: Path):
     class TabItemRunner(FakeRunner):
         """Return one tab-delimited item event."""
 
-        def run(self, command: list[str], timeout_seconds: float | None = None, cwd: Path | None = None) -> ProcessResult:
+        def run(
+            self, command: list[str], timeout_seconds: float | None = None, cwd: Path | None = None
+        ) -> ProcessResult:
             """Return a simulated after-move event."""
             return ProcessResult(0, "YTAK_ITEM\thttps://example.com/item\t/tmp/item.mp4\t3\t5", "")
 
@@ -165,6 +178,16 @@ def test_downloader_parses_tab_item_observations(tmp_path: Path):
     assert result.item_results[0].output_paths == (Path("/tmp/item.mp4"),)
     assert result.item_results[0].playlist_index == 3
     assert result.item_results[0].playlist_item_count == 5
+
+
+def test_item_parser_turns_archive_skip_lines_into_items():
+    """Archive skips become explicit item observations."""
+    observations = parse_item_observations("[download] abc123: Example has already been recorded in the archive")
+
+    assert len(observations) == 1
+    assert observations[0].event == "skipped"
+    assert observations[0].archive_skipped
+    assert observations[0].url == "https://www.youtube.com/watch?v=abc123"
 
 
 def test_command_templates_round_trip_through_item_parser(tmp_path: Path):
@@ -193,7 +216,9 @@ def test_downloader_pairs_start_and_completion_events(tmp_path: Path):
     class EventRunner(FakeRunner):
         """Return start events with only one completion."""
 
-        def run(self, command: list[str], timeout_seconds: float | None = None, cwd: Path | None = None) -> ProcessResult:
+        def run(
+            self, command: list[str], timeout_seconds: float | None = None, cwd: Path | None = None
+        ) -> ProcessResult:
             """Return simulated before-download and after-move events."""
             return ProcessResult(
                 0,
@@ -218,6 +243,7 @@ def test_subprocess_runner_translates_timeout(monkeypatch):
 
 def test_subprocess_runner_translates_keyboard_interrupt(monkeypatch):
     """User interruption becomes a cancellation port error."""
+
     class InterruptingProcess:
         """Fake process that records termination after interruption."""
 

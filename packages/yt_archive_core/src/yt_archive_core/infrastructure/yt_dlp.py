@@ -28,7 +28,7 @@ class YtDlpCommandBuilder:
         self._validate_mode(request, config)
         command = ["yt-dlp"]
         if request.mode is ArchiveMode.VIDEO:
-            command.extend(["-f", "best[height<=720]/best"])
+            command.extend(["-f", "bv*[height<=720]+ba/b[height<=720]"])
         else:
             command.extend(["-f", "bestaudio", "--extract-audio", "--audio-format", "mp3", "--audio-quality", "0"])
 
@@ -45,7 +45,15 @@ class YtDlpCommandBuilder:
             ]
         )
         if request.mode is ArchiveMode.VIDEO and config.subtitle.enabled:
-            command.extend(["--write-subs", "--sub-lang", ",".join(config.subtitle.languages), "--convert-subs", config.subtitle.format])
+            command.extend(
+                [
+                    "--write-subs",
+                    "--sub-lang",
+                    ",".join(config.subtitle.languages),
+                    "--convert-subs",
+                    config.subtitle.format,
+                ]
+            )
             if config.subtitle.embed:
                 command.append("--embed-subs")
         if request.mode is ArchiveMode.VIDEO and config.embed_thumbnail:
@@ -54,8 +62,12 @@ class YtDlpCommandBuilder:
             command.extend(["--cookies", str(config.cookie_file)])
         command.append("--ignore-errors")
         command.append("--no-quiet")
-        command.extend(["--print", "before_dl:YTAK_ITEM_START\t%(webpage_url)s\t%(filepath)s\t%(playlist_index)s\t%(n_entries)s"])
-        command.extend(["--print", "after_move:YTAK_ITEM\t%(webpage_url)s\t%(filepath)s\t%(playlist_index)s\t%(n_entries)s"])
+        command.extend(
+            ["--print", "before_dl:YTAK_ITEM_START\t%(webpage_url)s\t%(filepath)s\t%(playlist_index)s\t%(n_entries)s"]
+        )
+        command.extend(
+            ["--print", "after_move:YTAK_ITEM\t%(webpage_url)s\t%(filepath)s\t%(playlist_index)s\t%(n_entries)s"]
+        )
         command.append(request.url)
         return command
 

@@ -295,16 +295,11 @@ version = "0.1.0"
 source = { editable = "apps/cli" }
 dependencies = [
     { name = "yt-archive-core" },
-]
-
-[package.optional-dependencies]
-download = [
     { name = "yt-dlp" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "yt-archive-core", editable = "packages/yt_archive_core" },
-    { name = "yt-dlp", marker = "extra == 'download'", specifier = ">=2025.1.1" },
+    { name = "yt-dlp", specifier = ">=2025.1.1" },
 ]
-provides-extras = ["download"]
