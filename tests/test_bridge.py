@@ -127,3 +127,21 @@ def test_bridge_module_process_handles_inspect_request():
     assert process.returncode == 0
     assert process.stderr == ""
     assert json.loads(process.stdout)["payload"]["metadata"]["channel"] == "Channel"
+
+
+def test_bridge_preview_returns_core_dry_run_result():
+    """Preview returns a non-executing core result through the bridge."""
+    request = {
+        "protocol_version": 1,
+        "request_id": str(uuid4()),
+        "operation": "preview",
+        "payload": {"url": "https://example.com/video", "mode": "video", "preset": "video_720p"},
+    }
+    output_stream = io.StringIO()
+
+    serve(io.StringIO(json.dumps(request) + "\n"), output_stream)
+
+    response = json.loads(output_stream.getvalue())
+    assert response["ok"] is True
+    assert response["payload"]["status"] == "skipped"
+    assert response["payload"]["items"][0]["message"] == "preview; no download started"

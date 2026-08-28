@@ -9,8 +9,8 @@ import sys
 from typing import TextIO
 from uuid import UUID
 
-from yt_archive_core.application import InspectUrl
-from yt_archive_core.domain import InspectionResult, MediaMetadata
+from yt_archive_core.application import InspectUrl, PreviewArchive
+from yt_archive_core.domain import ArchiveJobResult, ArchiveMode, ArchiveRequest, InspectionResult, MediaMetadata
 from yt_archive_core.infrastructure.metadata import YtDlpMetadataInspector
 from yt_archive_core.ports import MetadataInspectionError
 from yt_archive_core.protocol import BridgeError, BridgeResponse, decode_request, encode_response
@@ -70,6 +70,24 @@ def _inspection_payload(result: InspectionResult) -> dict[str, object]:
     }
 
 
+def _preview_payload(result: ArchiveJobResult) -> dict[str, object]:
+    """Serialize the core dry-run result for an adapter."""
+    return {
+        "job_id": str(result.job_id),
+        "status": result.status.value,
+        "items": [
+            {
+                "url": item.url,
+                "mode": item.mode.value,
+                "preset": item.preset,
+                "status": item.status.value,
+                "message": item.message,
+            }
+            for item in result.items
+        ],
+    }
+
+
 def serve(input_stream: TextIO, output_stream: TextIO) -> None:
     """Read bridge requests and write exactly one response per input line.
 
@@ -90,6 +108,19 @@ def serve(input_stream: TextIO, output_stream: TextIO) -> None:
                     timeout = float(timeout_value) if timeout_value is not None else None
                     result = InspectUrl(inspector).run(str(request.payload.get("url", "")), timeout)
                     response = BridgeResponse(request_id=request.request_id, ok=True, payload=_inspection_payload(result))
+                except (TypeError, ValueError) as error:
+                    response = BridgeResponse(
+                        request_id=request.request_id,
+                        ok=False,
+                        error=BridgeError(code="invalid_request", message=str(error)),
+                    )
+            elif request.operation == "preview":
+                try:
+                    mode = ArchiveMode(str(request.payload.get("mode", "")))
+                    preset = str(request.payload.get("preset", ""))
+                    archive_request = ArchiveRequest(str(request.payload.get("url", "")), mode, preset)
+                    result = PreviewArchive().run([archive_request])
+                    response = BridgeResponse(request_id=request.request_id, ok=True, payload=_preview_payload(result))
                 except (TypeError, ValueError) as error:
                     response = BridgeResponse(
                         request_id=request.request_id,
