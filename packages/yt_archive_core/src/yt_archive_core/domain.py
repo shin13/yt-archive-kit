@@ -42,6 +42,14 @@ class InspectionStatus(StrEnum):
     FAILED = "failed"
 
 
+class ArchiveDisposition(StrEnum):
+    """Decision produced by archive preflight."""
+
+    READY = "ready"
+    SKIP = "skip"
+    REPLACE_REQUIRED = "replace_required"
+
+
 TERMINAL_STATUSES = frozenset(
     {
         ArchiveStatus.SUCCEEDED,
@@ -149,6 +157,15 @@ class ArchiveItemPlan:
         keys = [(variant.mode, variant.preset) for variant in self.variants]
         if len(keys) != len(set(keys)):
             raise ValueError("item plan variants must be unique")
+
+
+@dataclass(frozen=True, slots=True)
+class PreflightDecision:
+    """Describe whether one selected variant may be archived."""
+
+    variant_id: UUID
+    disposition: ArchiveDisposition
+    message: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

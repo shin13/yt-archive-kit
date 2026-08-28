@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Literal, Protocol
 
 from yt_archive_core.config import ArchiveConfig
-from yt_archive_core.domain import ArchiveRequest, MediaMetadata
+from yt_archive_core.domain import ArchiveRequest, ArchiveVariant, MediaMetadata
 
 ProcessEvent = Literal["started", "completed", "skipped"]
 
@@ -77,6 +77,14 @@ class MetadataInspectorPort(Protocol):
         Raises:
             MetadataInspectionError: If the source cannot be inspected.
         """
+        ...
+
+
+class ArchivePresencePort(Protocol):
+    """Check whether a source variant is already represented in an archive."""
+
+    def is_archived(self, url: str, variant: ArchiveVariant) -> bool:
+        """Return whether the exact source variant is already archived."""
         ...
 
 

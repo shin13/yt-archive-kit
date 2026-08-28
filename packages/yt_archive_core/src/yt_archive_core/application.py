@@ -11,6 +11,8 @@ from uuid import UUID, uuid4
 
 from yt_archive_core.config import ArchiveConfig
 from yt_archive_core.domain import (
+    ArchiveDisposition,
+    ArchiveItemPlan,
     ArchiveItemResult,
     ArchiveJobResult,
     ArchiveMode,
@@ -18,11 +20,13 @@ from yt_archive_core.domain import (
     ArchiveStatus,
     InspectionResult,
     InspectionStatus,
+    PreflightDecision,
     utc_now,
 )
 from yt_archive_core.history import HistoryRecord, HistoryStore, TerminalStatus
 from yt_archive_core.infrastructure.diagnostics import classify_failure
 from yt_archive_core.ports import (
+    ArchivePresencePort,
     DownloaderPort,
     MetadataInspectionError,
     MetadataInspectorPort,
@@ -85,6 +89,36 @@ class InspectUrl:
                 message=str(error),
             )
         return InspectionResult(url=request.url, status=InspectionStatus.SUCCEEDED, metadata=metadata)
+
+
+class PreflightArchive:
+    """Resolve skip or replace decisions before archive execution."""
+
+    def __init__(self, presence: ArchivePresencePort) -> None:
+        """Initialize the preflight use case with an archive presence adapter."""
+        self._presence = presence
+
+    def run(self, plan: ArchiveItemPlan, replace: bool = False) -> tuple[PreflightDecision, ...]:
+        """Return one decision for every selected variant.
+
+        Args:
+            plan: Validated source item and selected output variants.
+            replace: Explicitly allow replacing already archived variants.
+
+        Returns:
+            Decisions in the same order as the plan's variants.
+        """
+        decisions: list[PreflightDecision] = []
+        for variant in plan.variants:
+            if not self._presence.is_archived(plan.url, variant):
+                decisions.append(PreflightDecision(variant.variant_id, ArchiveDisposition.READY))
+            elif replace:
+                decisions.append(PreflightDecision(variant.variant_id, ArchiveDisposition.READY, "replace confirmed"))
+            else:
+                decisions.append(
+                    PreflightDecision(variant.variant_id, ArchiveDisposition.REPLACE_REQUIRED, "already archived")
+                )
+        return tuple(decisions)
 
 
 class ArchiveService:

@@ -5,9 +5,18 @@ from collections.abc import Iterable
 from pathlib import Path
 
 import pytest
-from yt_archive_core.application import ArchiveHistoryError, ArchiveService, InspectUrl
+from yt_archive_core.application import ArchiveHistoryError, ArchiveService, InspectUrl, PreflightArchive
 from yt_archive_core.config import ArchiveConfig
-from yt_archive_core.domain import ArchiveMode, ArchiveRequest, ArchiveStatus, InspectionStatus, MediaMetadata
+from yt_archive_core.domain import (
+    ArchiveDisposition,
+    ArchiveItemPlan,
+    ArchiveMode,
+    ArchiveRequest,
+    ArchiveStatus,
+    ArchiveVariant,
+    InspectionStatus,
+    MediaMetadata,
+)
 from yt_archive_core.history import HistoryStore
 from yt_archive_core.ports import (
     MetadataInspectionError,
@@ -32,6 +41,18 @@ class FakeInspector:
         if isinstance(self.outcome, Exception):
             raise self.outcome
         return self.outcome
+
+
+class FakePresence:
+    """Report archived state for selected variants without filesystem access."""
+
+    def __init__(self, archived: set[str]) -> None:
+        """Store archived variant presets."""
+        self.archived = archived
+
+    def is_archived(self, url: str, variant: ArchiveVariant) -> bool:
+        """Return configured presence for a variant preset."""
+        return variant.preset in self.archived
 
 
 class FakeDownloader:
@@ -116,6 +137,35 @@ def test_inspect_url_preserves_adapter_error_code():
     assert result.status is InspectionStatus.FAILED
     assert result.error_code == "authentication_required"
     assert result.metadata is None
+
+
+def test_preflight_marks_archived_variants_for_replacement():
+    """Preflight keeps new variants ready and blocks archived ones by default."""
+    plan = ArchiveItemPlan(
+        url="https://example.com/video",
+        variants=(
+            ArchiveVariant(ArchiveMode.VIDEO, "video_720p"),
+            ArchiveVariant(ArchiveMode.AUDIO, "audio_mp3"),
+        ),
+    )
+
+    decisions = PreflightArchive(FakePresence({"video_720p"})).run(plan)
+
+    assert [decision.disposition for decision in decisions] == [
+        ArchiveDisposition.REPLACE_REQUIRED,
+        ArchiveDisposition.READY,
+    ]
+
+
+def test_preflight_allows_archived_variant_only_with_explicit_replace():
+    """Replace policy is opt-in and produces a ready decision."""
+    variant = ArchiveVariant(ArchiveMode.VIDEO, "video_720p")
+    plan = ArchiveItemPlan(url="https://example.com/video", variants=(variant,))
+
+    decision = PreflightArchive(FakePresence({"video_720p"})).run(plan, replace=True)[0]
+
+    assert decision.disposition is ArchiveDisposition.READY
+    assert decision.message == "replace confirmed"
 
 
 def test_service_maps_timeout_to_terminal_result_and_history(tmp_path: Path):
