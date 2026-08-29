@@ -288,3 +288,52 @@ def test_bridge_preflight_requires_boolean_replace_flag():
     response = json.loads(output_stream.getvalue())
     assert response["ok"] is False
     assert response["error"]["code"] == "invalid_request"
+
+
+def test_bridge_preflight_allows_archived_variant_with_explicit_replace(tmp_path: Path):
+    """An explicit replace request changes an archived variant to ready."""
+    output_path = tmp_path / "video.mp4"
+    output_path.touch()
+    store = HistoryStore(tmp_path / "history.jsonl")
+    started_at = datetime(2026, 1, 1, tzinfo=UTC)
+    store.append(
+        HistoryRecord(
+            job_id=uuid4(),
+            item_id=uuid4(),
+            url="https://example.com/video",
+            mode="video",
+            preset="video_720p",
+            status="succeeded",
+            output_paths=[str(output_path)],
+            started_at=started_at,
+            finished_at=started_at + timedelta(seconds=1),
+        )
+    )
+    item_id = uuid4()
+    variant_id = uuid4()
+    request = {
+        "protocol_version": 1,
+        "request_id": str(uuid4()),
+        "operation": "preflight",
+        "payload": {
+            "plans": [
+                {
+                    "item_id": str(item_id),
+                    "url": "https://example.com/video",
+                    "variants": [
+                        {"variant_id": str(variant_id), "mode": "video", "preset": "video_720p"},
+                    ],
+                }
+            ],
+            "replace": True,
+        },
+    }
+    output_stream = io.StringIO()
+
+    with patch.dict(os.environ, {"YTAK_DATA_HOME": str(tmp_path)}):
+        serve(io.StringIO(json.dumps(request) + "\n"), output_stream)
+
+    decisions = json.loads(output_stream.getvalue())["payload"]["plans"][0]["decisions"]
+    assert decisions == [
+        {"variant_id": str(variant_id), "disposition": "ready", "message": "replace confirmed"},
+    ]

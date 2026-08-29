@@ -127,6 +127,8 @@ struct ContentView: View {
     @State private var previewPayload: PreviewPayload?
     @State private var previewError: String?
     @State private var previewLoading = false
+    @State private var showingReplaceConfirmation = false
+    @State private var archivePlansPendingConfirmation: [PreviewPlanRequest] = []
     @State private var showingAbout = false
     @FocusState private var isURLFieldFocused: Bool
     private let archiveClient = BridgeArchiveClient()
@@ -169,6 +171,16 @@ struct ContentView: View {
         }
         .sheet(isPresented: $showingAbout) {
             AboutView()
+        }
+        .alert("Already archived", isPresented: $showingReplaceConfirmation) {
+            Button("Cancel", role: .cancel) {
+                archivePlansPendingConfirmation = []
+            }
+            Button("Replace", role: .destructive) {
+                confirmArchiveReplacement()
+            }
+        } message: {
+            Text("One or more selected outputs already exist in your archive history. Replace them?")
         }
     }
 
@@ -336,9 +348,9 @@ struct ContentView: View {
                 Spacer()
                 Button("Preview", action: loadPreview)
                     .disabled(queue.isEmpty || !queue.contains(where: { $0.status == .queued }))
-                Button("Archive", action: runMockArchive)
+                Button("Archive", action: beginArchive)
                     .buttonStyle(.borderedProminent)
-                    .disabled(queue.isEmpty || queue.contains(where: { $0.status == .archiving || $0.status == .inspecting }))
+                    .disabled(queue.isEmpty || queue.contains(where: { $0.status == .archiving || $0.status == .inspecting || $0.status == .failed }))
             }
             .padding(.top, 8)
         }
@@ -433,6 +445,48 @@ struct ContentView: View {
                 previewError = error.localizedDescription
             }
             previewLoading = false
+        }
+    }
+
+    private func beginArchive() {
+        let plans = previewPlans()
+        guard !plans.isEmpty else { return }
+        Task { @MainActor in
+            do {
+                let preflight = try await archiveClient.preflight(plans: plans, replace: false)
+                let hasSkippedVariant = preflight.plans.contains { plan in
+                    plan.decisions.contains { $0.disposition == "skip" }
+                }
+                if hasSkippedVariant {
+                    archivePlansPendingConfirmation = plans
+                    showingReplaceConfirmation = true
+                } else {
+                    runMockArchive()
+                }
+            } catch {
+                previewError = error.localizedDescription
+            }
+        }
+    }
+
+    private func confirmArchiveReplacement() {
+        let plans = archivePlansPendingConfirmation
+        archivePlansPendingConfirmation = []
+        guard !plans.isEmpty else { return }
+        Task { @MainActor in
+            do {
+                let preflight = try await archiveClient.preflight(plans: plans, replace: true)
+                let hasBlockedVariant = preflight.plans.contains { plan in
+                    plan.decisions.contains { $0.disposition != "ready" }
+                }
+                guard !hasBlockedVariant else {
+                    previewError = "Archive was not approved for every selected output."
+                    return
+                }
+                runMockArchive()
+            } catch {
+                previewError = error.localizedDescription
+            }
         }
     }
 
