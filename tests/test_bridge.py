@@ -25,8 +25,8 @@ class UnavailableInspector:
         raise MetadataInspectionError("inspection_unavailable", "not configured")
 
 
-def test_bridge_returns_one_not_implemented_response_per_request():
-    """Known operations receive a structured response without fake execution."""
+def test_bridge_returns_unavailable_response_without_explicit_archive_fixture():
+    """Archive does not silently fall back to fake or real execution."""
     request_id = uuid4()
     input_stream = io.StringIO(
         json.dumps({"protocol_version": 1, "request_id": str(request_id), "operation": "archive", "payload": {}}) + "\n"
@@ -38,7 +38,7 @@ def test_bridge_returns_one_not_implemented_response_per_request():
     response = json.loads(output_stream.getvalue())
     assert response["request_id"] == str(request_id)
     assert response["ok"] is False
-    assert response["error"]["code"] == "not_implemented"
+    assert response["error"]["code"] == "archive_unavailable"
 
 
 def test_bridge_returns_protocol_error_for_malformed_input():
@@ -337,3 +337,55 @@ def test_bridge_preflight_allows_archived_variant_with_explicit_replace(tmp_path
     assert decisions == [
         {"variant_id": str(variant_id), "disposition": "ready", "message": "replace confirmed"},
     ]
+
+
+def test_bridge_fixture_archive_runs_core_and_persists_mixed_results(tmp_path: Path):
+    """Explicit fixture archive preserves child identities and history outcomes."""
+    item_id = uuid4()
+    video_variant_id = uuid4()
+    audio_variant_id = uuid4()
+    request = {
+        "protocol_version": 1,
+        "request_id": str(uuid4()),
+        "operation": "archive",
+        "payload": {
+            "fixture_archive": True,
+            "output_root": str(tmp_path / "media"),
+            "archive_file": str(tmp_path / "archive.txt"),
+            "plans": [
+                {
+                    "item_id": str(item_id),
+                    "url": "https://example.com/video",
+                    "variants": [
+                        {"variant_id": str(video_variant_id), "mode": "video", "preset": "video_720p"},
+                        {"variant_id": str(audio_variant_id), "mode": "audio", "preset": "audio_mp3"},
+                    ],
+                }
+            ],
+            "fixture_results": [
+                {"variant_id": str(video_variant_id), "status": "succeeded"},
+                {"variant_id": str(audio_variant_id), "status": "failed"},
+            ],
+        },
+    }
+    output_stream = io.StringIO()
+
+    serve(io.StringIO(json.dumps(request) + "\n"), output_stream)
+
+    response = json.loads(output_stream.getvalue())
+    assert response["ok"] is True
+    payload = response["payload"]
+    assert payload["status"] == "partial"
+    assert [(item["variant_id"], item["status"]) for item in payload["items"]] == [
+        (str(video_variant_id), "succeeded"),
+        (str(audio_variant_id), "failed"),
+    ]
+    assert payload["parents"] == [
+        {
+            "item_id": str(item_id),
+            "status": "partial",
+            "variant_ids": [str(video_variant_id), str(audio_variant_id)],
+        }
+    ]
+    records = HistoryStore(tmp_path / "history.jsonl").read()
+    assert [record.variant_id for record in records] == [video_variant_id, audio_variant_id]

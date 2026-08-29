@@ -11,7 +11,8 @@ from pathlib import Path
 from typing import TextIO
 from uuid import UUID
 
-from yt_archive_core.application import InspectUrl, PreflightArchive, PreviewArchive
+from yt_archive_core.application import ArchiveService, InspectUrl, PreflightArchive, PreviewArchive
+from yt_archive_core.config import ArchiveConfig
 from yt_archive_core.domain import (
     ArchiveItemPlan,
     ArchiveJobResult,
@@ -24,7 +25,7 @@ from yt_archive_core.domain import (
 from yt_archive_core.history import HistoryStore
 from yt_archive_core.infrastructure.metadata import YtDlpMetadataInspector
 from yt_archive_core.infrastructure.presence import HistoryArchivePresence
-from yt_archive_core.ports import MetadataInspectionError
+from yt_archive_core.ports import MetadataInspectionError, ProcessResult
 from yt_archive_core.protocol import BridgeError, BridgeResponse, decode_request, encode_response
 
 _NULL_REQUEST_ID = UUID(int=0)
@@ -220,6 +221,103 @@ def _preflight_payload(payload: dict[str, object]) -> dict[str, object]:
     }
 
 
+class FixtureDownloader:
+    """Execute explicit archive fixtures without contacting external services."""
+
+    def __init__(self, output_root: Path, fixture_results: dict[UUID, dict[str, object]]) -> None:
+        """Store the fixture output root and per-variant outcomes."""
+        self._output_root = output_root
+        self._fixture_results = fixture_results
+
+    def download(self, request: ArchiveRequest, config: ArchiveConfig) -> ProcessResult:
+        """Return one configured result and create fixture output evidence."""
+        fixture = self._fixture_results.get(request.variant_id or UUID(int=0), {})
+        status = str(fixture.get("status", "succeeded"))
+        if status == "skipped":
+            return ProcessResult(returncode=0, stdout="", stderr="", archive_skipped=True)
+        if status == "failed":
+            return ProcessResult(returncode=1, stdout="", stderr="fixture archive failed")
+        if status != "succeeded":
+            raise ValueError("fixture result status must be succeeded, skipped, or failed")
+        raw_paths = fixture.get("output_paths")
+        if raw_paths is None:
+            paths = (self._output_root / f"{request.variant_id}.fixture",)
+        elif isinstance(raw_paths, list) and all(isinstance(path, str) and path.strip() for path in raw_paths):
+            paths = tuple(Path(path).expanduser() for path in raw_paths)
+        else:
+            raise TypeError("fixture output_paths must be an array of non-blank strings")
+        for path in paths:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"fixture archive output")
+        return ProcessResult(returncode=0, stdout="", stderr="", output_paths=paths)
+
+
+def _archive_plans(payload: dict[str, object]) -> list[ArchiveItemPlan]:
+    """Decode parent plans for an archive operation."""
+    raw_plans = payload.get("plans")
+    if not isinstance(raw_plans, list):
+        raise TypeError("plans must be an array")
+    plans: list[ArchiveItemPlan] = []
+    for raw_plan in raw_plans:
+        if not isinstance(raw_plan, dict):
+            raise TypeError("each plan must be an object")
+        raw_variants = raw_plan.get("variants")
+        if not isinstance(raw_variants, list):
+            raise TypeError("plan variants must be an array")
+        variants: list[ArchiveVariant] = []
+        for raw_variant in raw_variants:
+            if not isinstance(raw_variant, dict):
+                raise TypeError("each variant must be an object")
+            variants.append(
+                ArchiveVariant(
+                    mode=ArchiveMode(str(raw_variant.get("mode", ""))),
+                    preset=str(raw_variant.get("preset", "")),
+                    variant_id=_required_uuid(raw_variant.get("variant_id"), "variant_id"),
+                )
+            )
+        plans.append(
+            ArchiveItemPlan(
+                url=str(raw_plan.get("url", "")),
+                variants=tuple(variants),
+                item_id=_required_uuid(raw_plan.get("item_id"), "item_id"),
+            )
+        )
+    return plans
+
+
+def _archive_payload(payload: dict[str, object]) -> dict[str, object]:
+    """Run an explicitly enabled fixture archive through the core service."""
+    if payload.get("fixture_archive") is not True:
+        raise RuntimeError("archive execution is unavailable unless fixture_archive is true")
+    plans = _archive_plans(payload)
+    output_root_value = payload.get("output_root")
+    archive_file_value = payload.get("archive_file")
+    if not isinstance(output_root_value, str) or not output_root_value.strip():
+        raise TypeError("output_root must be a non-blank string")
+    if not isinstance(archive_file_value, str) or not archive_file_value.strip():
+        raise TypeError("archive_file must be a non-blank string")
+    raw_results = payload.get("fixture_results", [])
+    if not isinstance(raw_results, list):
+        raise TypeError("fixture_results must be an array")
+    fixture_results: dict[UUID, dict[str, object]] = {}
+    for raw_result in raw_results:
+        if not isinstance(raw_result, dict):
+            raise TypeError("each fixture result must be an object")
+        variant_id = _required_uuid(raw_result.get("variant_id"), "variant_id")
+        if variant_id in fixture_results:
+            raise ValueError("fixture results must have unique variant identity")
+        fixture_results[variant_id] = raw_result
+    output_root = Path(output_root_value).expanduser()
+    config = ArchiveConfig(
+        preset="video_720p",
+        output_root=output_root,
+        archive_file=Path(archive_file_value).expanduser(),
+    )
+    history_store = HistoryStore(config.archive_file.parent / "history.jsonl", config.archive_file.parent / "history.md")
+    result = ArchiveService(FixtureDownloader(output_root, fixture_results), history_store).run_plans(plans, config)
+    return _preview_payload(result)
+
+
 def serve(input_stream: TextIO, output_stream: TextIO) -> None:
     """Read bridge requests and write exactly one response per input line.
 
@@ -264,6 +362,25 @@ def serve(input_stream: TextIO, output_stream: TextIO) -> None:
                         request_id=request.request_id,
                         ok=True,
                         payload=_preflight_payload(request.payload),
+                    )
+                except (TypeError, ValueError, OSError) as error:
+                    response = BridgeResponse(
+                        request_id=request.request_id,
+                        ok=False,
+                        error=BridgeError(code="invalid_request", message=str(error)),
+                    )
+            elif request.operation == "archive":
+                try:
+                    response = BridgeResponse(
+                        request_id=request.request_id,
+                        ok=True,
+                        payload=_archive_payload(request.payload),
+                    )
+                except RuntimeError as error:
+                    response = BridgeResponse(
+                        request_id=request.request_id,
+                        ok=False,
+                        error=BridgeError(code="archive_unavailable", message=str(error)),
                     )
                 except (TypeError, ValueError, OSError) as error:
                     response = BridgeResponse(
