@@ -205,6 +205,20 @@ struct ContentView: View {
                     .textFieldStyle(.roundedBorder)
                     .focused($isURLFieldFocused)
                     .onSubmit { addURL() }
+                    .overlay(alignment: .trailing) {
+                        if !urlText.isEmpty {
+                            Button {
+                                urlText = ""
+                                isURLFieldFocused = true
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.trailing, 8)
+                            .help("Clear URL")
+                        }
+                    }
                 Button("Paste") {
                     urlText = NSPasteboard.general.string(forType: .string) ?? ""
                 }
