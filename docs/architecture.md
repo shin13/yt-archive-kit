@@ -44,6 +44,8 @@ The bridge also supports `preflight` with the same parent-plan shape and an opti
 Its response contains one `disposition` (`ready` or `skip`) per variant. The bridge reads canonical
 history from `YTAK_DATA_HOME/history.jsonl`; replacement is never inferred or enabled implicitly.
 
+The bridge also supports `archive` with explicit `output_roots.video` and `output_roots.audio` paths. Each child request selects the root matching its mode; the legacy common `output_root` remains accepted for compatibility. Fixture mode is explicit and uses isolated temporary roots, while production mode uses the supplied media roots and `~/.ytak/archive.txt` for yt-dlp archive metadata.
+
 ## Current result semantics
 
 - A successful item requires a non-empty regular output file.

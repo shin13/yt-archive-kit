@@ -534,7 +534,11 @@ struct ContentView: View {
         }
         Task { @MainActor in
             do {
-                let payload = try await archiveClient.archive(plans: plans, replace: replace)
+                let payload = try await archiveClient.archive(
+                    plans: plans,
+                    replace: replace,
+                    outputRoots: ["video": videoRoot, "audio": audioRoot]
+                )
                 for parent in payload.parents {
                     guard let index = queue.firstIndex(where: { $0.id == parent.itemID }) else { continue }
                     queue[index].status = itemStatus(for: parent.status)

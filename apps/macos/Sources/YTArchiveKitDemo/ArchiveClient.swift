@@ -167,14 +167,14 @@ private struct PreflightRequestPayload: Codable, Sendable {
 private struct ArchiveRequestPayload: Codable, Sendable {
     let plans: [PreviewPlanRequest]
     let fixtureArchive: Bool
-    let outputRoot: String
+    let outputRoots: [String: String]
     let archiveFile: String
     let fixtureResults: [ArchiveFixtureResult]
 
     enum CodingKeys: String, CodingKey {
         case plans
         case fixtureArchive = "fixture_archive"
-        case outputRoot = "output_root"
+        case outputRoots = "output_roots"
         case archiveFile = "archive_file"
         case fixtureResults = "fixture_results"
     }
@@ -311,7 +311,9 @@ protocol ArchiveClient {
     func inspect(url: String) async throws -> InspectionMetadata
     func preflight(plans: [PreviewPlanRequest], replace: Bool) async throws -> PreflightPayload
     func preview(plans: [PreviewPlanRequest]) async throws -> PreviewPayload
-    func archive(plans: [PreviewPlanRequest], replace: Bool) async throws -> PreviewPayload
+    func archive(
+        plans: [PreviewPlanRequest], replace: Bool, outputRoots: [String: String]
+    ) async throws -> PreviewPayload
 }
 
 struct BridgeArchiveClient: ArchiveClient {
@@ -335,9 +337,11 @@ struct BridgeArchiveClient: ArchiveClient {
         }.value
     }
 
-    func archive(plans: [PreviewPlanRequest], replace: Bool) async throws -> PreviewPayload {
+    func archive(
+        plans: [PreviewPlanRequest], replace: Bool, outputRoots: [String: String]
+    ) async throws -> PreviewPayload {
         try await Task.detached {
-            try archiveSynchronously(plans: plans, replace: replace)
+            try archiveSynchronously(plans: plans, replace: replace, outputRoots: outputRoots)
         }.value
     }
 
@@ -484,7 +488,9 @@ struct BridgeArchiveClient: ArchiveClient {
         return payload
     }
 
-    private func archiveSynchronously(plans: [PreviewPlanRequest], replace: Bool) throws -> PreviewPayload {
+    private func archiveSynchronously(
+        plans: [PreviewPlanRequest], replace: Bool, outputRoots: [String: String]
+    ) throws -> PreviewPayload {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
         process.arguments = ["ytak-bridge"]
@@ -497,6 +503,13 @@ struct BridgeArchiveClient: ArchiveClient {
         let fixtureMode = ProcessInfo.processInfo.environment["YTAK_BRIDGE_FIXTURE"] == "1"
         let fixtureRoot = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
             .appendingPathComponent("ytak-archive-\(UUID().uuidString)", isDirectory: true)
+        let archiveRoots = fixtureMode
+            ? ["video": fixtureRoot.path, "audio": fixtureRoot.path]
+            : outputRoots
+        let archiveFile = fixtureMode
+            ? fixtureRoot.appendingPathComponent("archive.txt").path
+            : URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
+                .appendingPathComponent(".ytak/archive.txt").path
         let fixtureResults = plans.flatMap { plan in
             plan.variants.map { variant in
                 ArchiveFixtureResult(variantID: variant.variantID, status: "succeeded")
@@ -509,8 +522,8 @@ struct BridgeArchiveClient: ArchiveClient {
             payload: ArchiveRequestPayload(
                 plans: plans,
                 fixtureArchive: fixtureMode,
-                outputRoot: fixtureRoot.path,
-                archiveFile: fixtureRoot.appendingPathComponent("archive.txt").path,
+                outputRoots: archiveRoots,
+                archiveFile: archiveFile,
                 fixtureResults: fixtureResults
             )
         )

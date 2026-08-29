@@ -15,6 +15,7 @@ from yt_archive_core.application import ArchiveService, InspectUrl, PreflightArc
 from yt_archive_core.config import ArchiveConfig, PresetName
 from yt_archive_core.domain import (
     ArchiveItemPlan,
+    ArchiveItemResult,
     ArchiveJobResult,
     ArchiveMode,
     ArchiveRequest,
@@ -225,9 +226,8 @@ def _preflight_payload(payload: dict[str, object]) -> dict[str, object]:
 class FixtureDownloader:
     """Execute explicit archive fixtures without contacting external services."""
 
-    def __init__(self, output_root: Path, fixture_results: dict[UUID, dict[str, object]]) -> None:
-        """Store the fixture output root and per-variant outcomes."""
-        self._output_root = output_root
+    def __init__(self, fixture_results: dict[UUID, dict[str, object]]) -> None:
+        """Store per-variant fixture outcomes."""
         self._fixture_results = fixture_results
 
     def download(self, request: ArchiveRequest, config: ArchiveConfig) -> ProcessResult:
@@ -242,7 +242,7 @@ class FixtureDownloader:
             raise ValueError("fixture result status must be succeeded, skipped, or failed")
         raw_paths = fixture.get("output_paths")
         if raw_paths is None:
-            paths = (self._output_root / f"{request.variant_id}.fixture",)
+            paths = (config.output_root / f"{request.variant_id}.fixture",)
         elif isinstance(raw_paths, list) and all(isinstance(path, str) and path.strip() for path in raw_paths):
             paths = tuple(Path(path).expanduser() for path in raw_paths)
         else:
@@ -286,24 +286,40 @@ def _archive_plans(payload: dict[str, object]) -> list[ArchiveItemPlan]:
     return plans
 
 
+def _archive_output_roots(payload: dict[str, object]) -> dict[str, Path]:
+    """Decode separate media roots, retaining the legacy common-root input."""
+    raw_roots = payload.get("output_roots")
+    if raw_roots is None:
+        raw_root = payload.get("output_root")
+        if not isinstance(raw_root, str) or not raw_root.strip():
+            raise TypeError("output_roots must contain non-blank video and audio paths")
+        return {"video": Path(raw_root).expanduser(), "audio": Path(raw_root).expanduser()}
+    if not isinstance(raw_roots, dict):
+        raise TypeError("output_roots must be an object")
+    roots: dict[str, Path] = {}
+    for mode in ("video", "audio"):
+        value = raw_roots.get(mode)
+        if not isinstance(value, str) or not value.strip():
+            raise TypeError(f"output_roots.{mode} must be a non-blank string")
+        roots[mode] = Path(value).expanduser()
+    return roots
+
+
 def _archive_payload(payload: dict[str, object]) -> dict[str, object]:
     """Execute fixture or production archive work through the core service."""
     plans = _archive_plans(payload)
-    output_root_value = payload.get("output_root")
+    roots = _archive_output_roots(payload)
     archive_file_value = payload.get("archive_file")
-    if not isinstance(output_root_value, str) or not output_root_value.strip():
-        raise TypeError("output_root must be a non-blank string")
     if not isinstance(archive_file_value, str) or not archive_file_value.strip():
         raise TypeError("archive_file must be a non-blank string")
-    output_root = Path(output_root_value).expanduser()
     archive_file = Path(archive_file_value).expanduser()
     history_store = HistoryStore(archive_file.parent / "history.jsonl", archive_file.parent / "history.md")
 
+    fixture_results: dict[UUID, dict[str, object]] = {}
     if payload.get("fixture_archive") is True:
         raw_results = payload.get("fixture_results", [])
         if not isinstance(raw_results, list):
             raise TypeError("fixture_results must be an array")
-        fixture_results: dict[UUID, dict[str, object]] = {}
         for raw_result in raw_results:
             if not isinstance(raw_result, dict):
                 raise TypeError("each fixture result must be an object")
@@ -311,9 +327,6 @@ def _archive_payload(payload: dict[str, object]) -> dict[str, object]:
             if variant_id in fixture_results:
                 raise ValueError("fixture results must have unique variant identity")
             fixture_results[variant_id] = raw_result
-        config = ArchiveConfig(preset="video_720p", output_root=output_root, archive_file=archive_file)
-        result = ArchiveService(FixtureDownloader(output_root, fixture_results), history_store).run_plans(plans, config)
-        return _preview_payload(result)
 
     timeout_value = payload.get("timeout_seconds")
     if timeout_value is not None and not isinstance(timeout_value, (int, float, str)):
@@ -324,12 +337,12 @@ def _archive_payload(payload: dict[str, object]) -> dict[str, object]:
         raise TypeError("cookie_file must be a non-blank string")
     cookie_file = Path(cookie_value).expanduser() if isinstance(cookie_value, str) else None
     job_id = uuid4()
-    items = []
-    downloader = YtDlpDownloader()
+    items: list[ArchiveItemResult] = []
+    downloader = FixtureDownloader(fixture_results) if fixture_results or payload.get("fixture_archive") is True else YtDlpDownloader()
     for request in [request for plan in plans for request in plan.to_requests()]:
         config = ArchiveConfig(
             preset=cast(PresetName, request.preset),
-            output_root=output_root,
+            output_root=roots[request.mode.value],
             archive_file=archive_file,
             cookie_file=cookie_file,
             timeout_seconds=timeout,

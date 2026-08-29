@@ -11,7 +11,8 @@ from pathlib import Path
 from unittest.mock import patch
 from uuid import uuid4
 
-from yt_archive_core.domain import MediaMetadata
+from yt_archive_core.config import ArchiveConfig
+from yt_archive_core.domain import ArchiveRequest, MediaMetadata
 from yt_archive_core.history import HistoryRecord, HistoryStore
 from yt_archive_core.ports import MetadataInspectionError, ProcessResult
 from ytak_cli.bridge import serve
@@ -31,12 +32,15 @@ class ProductionDownloader:
     def __init__(self, output_path: Path) -> None:
         """Store the output path used as downloader evidence."""
         self.output_path = output_path
+        self.output_roots: list[Path] = []
 
-    def download(self, request, config) -> ProcessResult:
+    def download(self, request: ArchiveRequest, config: ArchiveConfig) -> ProcessResult:
         """Return successful output evidence without contacting a network service."""
-        self.output_path.parent.mkdir(parents=True, exist_ok=True)
-        self.output_path.write_bytes(b"production seam output")
-        return ProcessResult(returncode=0, stdout="", stderr="", output_paths=(self.output_path,))
+        self.output_roots.append(config.output_root)
+        output_path = config.output_root / self.output_path.name
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_bytes(b"production seam output")
+        return ProcessResult(returncode=0, stdout="", stderr="", output_paths=(output_path,))
 
 
 def test_bridge_rejects_archive_request_without_required_configuration():
@@ -56,15 +60,19 @@ def test_bridge_rejects_archive_request_without_required_configuration():
 
 
 def test_bridge_production_archive_delegates_to_core_downloader(tmp_path: Path):
-    """Non-fixture archive requests use the production downloader seam."""
+    """Non-fixture archive requests use mode-specific production roots."""
     item_id = uuid4()
     variant_id = uuid4()
+    audio_variant_id = uuid4()
     request = {
         "protocol_version": 1,
         "request_id": str(uuid4()),
         "operation": "archive",
         "payload": {
-            "output_root": str(tmp_path / "media"),
+            "output_roots": {
+                "video": str(tmp_path / "video"),
+                "audio": str(tmp_path / "audio"),
+            },
             "archive_file": str(tmp_path / "archive.txt"),
             "plans": [
                 {
@@ -72,6 +80,7 @@ def test_bridge_production_archive_delegates_to_core_downloader(tmp_path: Path):
                     "url": "https://example.com/video",
                     "variants": [
                         {"variant_id": str(variant_id), "mode": "video", "preset": "video_720p"},
+                        {"variant_id": str(audio_variant_id), "mode": "audio", "preset": "audio_mp3"},
                     ],
                 }
             ],
@@ -86,7 +95,11 @@ def test_bridge_production_archive_delegates_to_core_downloader(tmp_path: Path):
     response = json.loads(output_stream.getvalue())
     assert response["ok"] is True
     assert response["payload"]["status"] == "succeeded"
-    assert response["payload"]["items"][0]["variant_id"] == str(variant_id)
+    assert [item["variant_id"] for item in response["payload"]["items"]] == [
+        str(variant_id),
+        str(audio_variant_id),
+    ]
+    assert downloader.output_roots == [tmp_path / "video", tmp_path / "audio"]
     factory.assert_called_once_with()
 
 
@@ -399,7 +412,10 @@ def test_bridge_fixture_archive_runs_core_and_persists_mixed_results(tmp_path: P
         "operation": "archive",
         "payload": {
             "fixture_archive": True,
-            "output_root": str(tmp_path / "media"),
+            "output_roots": {
+                "video": str(tmp_path / "video"),
+                "audio": str(tmp_path / "audio"),
+            },
             "archive_file": str(tmp_path / "archive.txt"),
             "plans": [
                 {
@@ -438,3 +454,4 @@ def test_bridge_fixture_archive_runs_core_and_persists_mixed_results(tmp_path: P
     ]
     records = HistoryStore(tmp_path / "history.jsonl").read()
     assert [record.variant_id for record in records] == [video_variant_id, audio_variant_id]
+    assert Path(records[0].output_paths[0]).parent == tmp_path / "video"
