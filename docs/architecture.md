@@ -31,13 +31,14 @@ fake metadata.
 An `ArchiveItemPlan` represents one source item and one or more selected `ArchiveVariant` values. A
 variant has its own stable identity, mode, and preset. `ArchiveService.run_plans` expands each plan into
 backward-compatible child `ArchiveRequest` values, preserves parent/variant identity through terminal
-results and history, and exposes parent aggregation. The bridge and macOS adapters still need to adopt
-this multi-variant contract before real archive execution.
+results and history, and exposes parent aggregation. `HistoryArchivePresence` provides a read-only
+preflight adapter: only a matching succeeded history record whose recorded output paths still exist is
+considered archived.
 
 The bridge currently supports a parent-plan `preview` payload with one or more selected variants per item.
 Each plan carries `item_id` and URL; each variant carries `variant_id`, mode, and preset. The response
 contains child `items` plus parent `parents` aggregation. The legacy single `url`/`mode`/`preset`
-payload remains a compatibility fallback until the macOS adapter adopts the parent-plan shape.
+payload remains a compatibility fallback.
 
 ## Current result semantics
 
@@ -54,9 +55,9 @@ History and archives belong in platform user data directories. Queue data, cooki
 
 ## Deferred work
 
-- map `ArchiveItemPlan` variants to independent archive child requests
-- already-archived preflight and explicit skip/replace policy
-- local JSON bridge for the macOS adapter
+- expose preflight decisions through the local JSON bridge and macOS adapter
+- connect preflight skip/replace decisions to the Preview and Archive actions
+- local JSON bridge archive execution for the macOS adapter
 - attribution for pure process-level yt-dlp failures without item events
 - MCP adapter
 - macOS production adapter
