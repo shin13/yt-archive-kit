@@ -288,7 +288,7 @@ yt-dlp, filesystem, history
 {
   "protocol_version": 1,
   "request_id": "uuid",
-  "operation": "inspect|preview|archive|cancel",
+  "operation": "inspect|preview|preflight|archive|cancel",
   "payload": {}
 }
 ```

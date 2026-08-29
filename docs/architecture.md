@@ -40,6 +40,10 @@ Each plan carries `item_id` and URL; each variant carries `variant_id`, mode, an
 contains child `items` plus parent `parents` aggregation. The legacy single `url`/`mode`/`preset`
 payload remains a compatibility fallback.
 
+The bridge also supports `preflight` with the same parent-plan shape and an optional boolean `replace`.
+Its response contains one `disposition` (`ready` or `skip`) per variant. The bridge reads canonical
+history from `YTAK_DATA_HOME/history.jsonl`; replacement is never inferred or enabled implicitly.
+
 ## Current result semantics
 
 - A successful item requires a non-empty regular output file.
@@ -55,7 +59,7 @@ History and archives belong in platform user data directories. Queue data, cooki
 
 ## Deferred work
 
-- expose preflight decisions through the local JSON bridge and macOS adapter
+- expose preflight decisions through the macOS adapter
 - connect preflight skip/replace decisions to the Preview and Archive actions
 - local JSON bridge archive execution for the macOS adapter
 - attribution for pure process-level yt-dlp failures without item events

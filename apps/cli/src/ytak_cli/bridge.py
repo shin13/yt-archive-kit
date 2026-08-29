@@ -5,11 +5,13 @@
 
 from __future__ import annotations
 
+import os
 import sys
+from pathlib import Path
 from typing import TextIO
 from uuid import UUID
 
-from yt_archive_core.application import InspectUrl, PreviewArchive
+from yt_archive_core.application import InspectUrl, PreflightArchive, PreviewArchive
 from yt_archive_core.domain import (
     ArchiveItemPlan,
     ArchiveJobResult,
@@ -19,7 +21,9 @@ from yt_archive_core.domain import (
     InspectionResult,
     MediaMetadata,
 )
+from yt_archive_core.history import HistoryStore
 from yt_archive_core.infrastructure.metadata import YtDlpMetadataInspector
+from yt_archive_core.infrastructure.presence import HistoryArchivePresence
 from yt_archive_core.ports import MetadataInspectionError
 from yt_archive_core.protocol import BridgeError, BridgeResponse, decode_request, encode_response
 
@@ -151,6 +155,71 @@ def _preview_requests(payload: dict[str, object]) -> list[ArchiveRequest]:
     return requests
 
 
+def _preflight_plans(payload: dict[str, object]) -> list[ArchiveItemPlan]:
+    """Decode required parent plans for a preflight request."""
+    raw_plans = payload.get("plans")
+    if not isinstance(raw_plans, list):
+        raise TypeError("plans must be an array")
+    plans: list[ArchiveItemPlan] = []
+    for raw_plan in raw_plans:
+        if not isinstance(raw_plan, dict):
+            raise TypeError("each plan must be an object")
+        raw_variants = raw_plan.get("variants")
+        if not isinstance(raw_variants, list):
+            raise TypeError("plan variants must be an array")
+        variants = [
+            ArchiveVariant(
+                mode=ArchiveMode(str(raw_variant.get("mode", ""))),
+                preset=str(raw_variant.get("preset", "")),
+                variant_id=_required_uuid(raw_variant.get("variant_id"), "variant_id"),
+            )
+            for raw_variant in raw_variants
+            if isinstance(raw_variant, dict)
+        ]
+        if len(variants) != len(raw_variants):
+            raise TypeError("each variant must be an object")
+        plans.append(
+            ArchiveItemPlan(
+                url=str(raw_plan.get("url", "")),
+                variants=tuple(variants),
+                item_id=_required_uuid(raw_plan.get("item_id"), "item_id"),
+            )
+        )
+    return plans
+
+
+def _history_store() -> HistoryStore:
+    """Build the local canonical history store used by preflight."""
+    data_root = Path(os.environ.get("YTAK_DATA_HOME", str(Path.home() / ".ytak"))).expanduser()
+    return HistoryStore(data_root / "history.jsonl", data_root / "history.md")
+
+
+def _preflight_payload(payload: dict[str, object]) -> dict[str, object]:
+    """Resolve and serialize per-variant archive preflight decisions."""
+    plans = _preflight_plans(payload)
+    replace = payload.get("replace", False)
+    if not isinstance(replace, bool):
+        raise TypeError("replace must be a boolean")
+    presence = HistoryArchivePresence(_history_store())
+    return {
+        "replace": replace,
+        "plans": [
+            {
+                "item_id": str(plan.item_id),
+                "decisions": [
+                    {
+                        "variant_id": str(decision.variant_id),
+                        "disposition": decision.disposition.value,
+                        "message": decision.message,
+                    }
+                    for decision in PreflightArchive(presence).run(plan, replace=replace)
+                ],
+            }
+            for plan in plans
+        ],
+    }
+
+
 def serve(input_stream: TextIO, output_stream: TextIO) -> None:
     """Read bridge requests and write exactly one response per input line.
 
@@ -184,6 +253,19 @@ def serve(input_stream: TextIO, output_stream: TextIO) -> None:
                     result = PreviewArchive().run(_preview_requests(request.payload))
                     response = BridgeResponse(request_id=request.request_id, ok=True, payload=_preview_payload(result))
                 except (TypeError, ValueError) as error:
+                    response = BridgeResponse(
+                        request_id=request.request_id,
+                        ok=False,
+                        error=BridgeError(code="invalid_request", message=str(error)),
+                    )
+            elif request.operation == "preflight":
+                try:
+                    response = BridgeResponse(
+                        request_id=request.request_id,
+                        ok=True,
+                        payload=_preflight_payload(request.payload),
+                    )
+                except (TypeError, ValueError, OSError) as error:
                     response = BridgeResponse(
                         request_id=request.request_id,
                         ok=False,

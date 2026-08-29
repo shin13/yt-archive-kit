@@ -12,7 +12,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 PROTOCOL_VERSION = 1
-BridgeOperation = Literal["inspect", "preview", "archive", "cancel"]
+BridgeOperation = Literal["inspect", "preview", "preflight", "archive", "cancel"]
 
 
 class BridgeError(BaseModel):
