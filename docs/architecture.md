@@ -61,8 +61,6 @@ History and archives belong in platform user data directories. Queue data, cooki
 
 ## Deferred work
 
-- connect the new opt-in fixture-only bridge archive operation to the Swift adapter
-- replace fixture archive execution with production core downloader integration
 - add archive progress, cancellation, and terminal-state UI
 - attribution for pure process-level yt-dlp failures without item events
 - history view/recovery
