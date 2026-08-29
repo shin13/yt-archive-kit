@@ -59,9 +59,10 @@ History and archives belong in platform user data directories. Queue data, cooki
 
 ## Deferred work
 
-- require explicit replace confirmation before archive execution
-- connect preflight skip/replace decisions to the Archive action
-- local JSON bridge archive execution for the macOS adapter
+- connect the new opt-in fixture-only bridge archive operation to the Swift adapter
+- replace fixture archive execution with production core downloader integration
+- add archive progress, cancellation, and terminal-state UI
 - attribution for pure process-level yt-dlp failures without item events
+- history view/recovery
 - MCP adapter
-- macOS production adapter
+- macOS production packaging and distribution
