@@ -22,10 +22,12 @@ Product decisions currently represented in the prototype:
   summary rows.
 - Real metadata lookup should happen after Add through the core inspection contract, not through
   duplicated Swift-side parsing.
-- Preview confirms resolved metadata and selected output variants; Archive performs the actual download.
+- Preview confirms resolved metadata, selected output variants, and core preflight decisions; Archive performs
+  the actual download.
 
-Archive execution is still prototype-only. Existing-file checks, skip/replace policy, and the production
-fan-out of a single item into independent audio/video archive jobs belong to the next core integration stage.
+Archive execution is still prototype-only. Preflight currently runs with replacement disabled; explicit
+replace confirmation, Archive integration, and the production fan-out of a single item into independent
+audio/video archive jobs remain deferred.
 
 For fixture-only UI testing, launch with `YTAK_BRIDGE_FIXTURE=1`; this avoids network access and returns
 explicit fixture metadata. Without that environment variable, the app invokes the production yt-dlp

@@ -123,6 +123,7 @@ struct ContentView: View {
     @State private var audioRoot = Preset.audio.defaultOutputRoot
     @State private var appearance: Appearance = .system
     @State private var showingPreview = false
+    @State private var preflightPayload: PreflightPayload?
     @State private var previewPayload: PreviewPayload?
     @State private var previewError: String?
     @State private var previewLoading = false
@@ -160,6 +161,7 @@ struct ContentView: View {
                 queue: queue,
                 videoRoot: videoRoot,
                 audioRoot: audioRoot,
+                preflight: preflightPayload,
                 payload: previewPayload,
                 isLoading: previewLoading,
                 errorMessage: previewError
@@ -419,11 +421,13 @@ struct ContentView: View {
         let plans = previewPlans()
         guard !plans.isEmpty else { return }
         previewPayload = nil
+        preflightPayload = nil
         previewError = nil
         previewLoading = true
         showingPreview = true
         Task { @MainActor in
             do {
+                preflightPayload = try await archiveClient.preflight(plans: plans, replace: false)
                 previewPayload = try await archiveClient.preview(plans: plans)
             } catch {
                 previewError = error.localizedDescription
@@ -473,6 +477,7 @@ struct PreviewView: View {
     let queue: [QueueItem]
     let videoRoot: String
     let audioRoot: String
+    let preflight: PreflightPayload?
     let payload: PreviewPayload?
     let isLoading: Bool
     let errorMessage: String?
@@ -506,6 +511,13 @@ struct PreviewView: View {
                                 Text("\(item.preset) · \(item.status)")
                                     .font(.caption.weight(.medium))
                                     .foregroundStyle(.secondary)
+                                if let decision = preflight?.plans
+                                    .first(where: { $0.itemID == item.itemID })?.decisions
+                                    .first(where: { $0.variantID == item.variantID }) {
+                                    Text("Preflight: \(decision.disposition)\(decision.message.map { " · \($0)" } ?? "")")
+                                        .font(.caption)
+                                        .foregroundStyle(decision.disposition == "skip" ? .orange : .secondary)
+                                }
                                 Text(queueItem?.channel ?? item.url)
                                     .font(.caption)
                                     .foregroundStyle(.secondary)

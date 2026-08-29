@@ -103,6 +103,33 @@ struct PreviewPayload: Codable, Sendable {
     }
 }
 
+struct PreflightDecision: Codable, Sendable {
+    let variantID: UUID
+    let disposition: String
+    let message: String?
+
+    enum CodingKeys: String, CodingKey {
+        case variantID = "variant_id"
+        case disposition
+        case message
+    }
+}
+
+struct PreflightPlan: Codable, Sendable {
+    let itemID: UUID
+    let decisions: [PreflightDecision]
+
+    enum CodingKeys: String, CodingKey {
+        case itemID = "item_id"
+        case decisions
+    }
+}
+
+struct PreflightPayload: Codable, Sendable {
+    let replace: Bool
+    let plans: [PreflightPlan]
+}
+
 private struct FixtureMetadata: Codable {
     let title: String
     let channel: String
@@ -120,6 +147,11 @@ private struct InspectRequestPayload: Codable {
 
 private struct PreviewRequestPayload: Codable, Sendable {
     let plans: [PreviewPlanRequest]
+}
+
+private struct PreflightRequestPayload: Codable, Sendable {
+    let plans: [PreviewPlanRequest]
+    let replace: Bool
 }
 
 private struct BridgeRequest: Codable {
@@ -141,6 +173,20 @@ private struct PreviewBridgeRequest: Codable, Sendable {
     let requestID: UUID
     let operation: String
     let payload: PreviewRequestPayload
+
+    enum CodingKeys: String, CodingKey {
+        case protocolVersion = "protocol_version"
+        case requestID = "request_id"
+        case operation
+        case payload
+    }
+}
+
+private struct PreflightBridgeRequest: Codable, Sendable {
+    let protocolVersion: Int
+    let requestID: UUID
+    let operation: String
+    let payload: PreflightRequestPayload
 
     enum CodingKeys: String, CodingKey {
         case protocolVersion = "protocol_version"
@@ -187,24 +233,41 @@ private struct PreviewBridgeResponse: Codable, Sendable {
     }
 }
 
+private struct PreflightBridgeResponse: Codable, Sendable {
+    let protocolVersion: Int
+    let requestID: UUID
+    let ok: Bool
+    let payload: PreflightPayload?
+    let error: BridgeError?
+
+    enum CodingKeys: String, CodingKey {
+        case protocolVersion = "protocol_version"
+        case requestID = "request_id"
+        case ok
+        case payload
+        case error
+    }
+}
+
 enum ArchiveClientError: LocalizedError {
     case bridgeUnavailable(String)
     case invalidResponse
     case inspectionFailed(String, String)
-    case timedOut
+    case timedOut(String)
 
     var errorDescription: String? {
         switch self {
         case .bridgeUnavailable(let message): return message
         case .invalidResponse: return "The archive bridge returned an invalid response."
         case .inspectionFailed(_, let message): return message
-        case .timedOut: return "Metadata inspection timed out."
+        case .timedOut(let message): return message
         }
     }
 }
 
 protocol ArchiveClient {
     func inspect(url: String) async throws -> InspectionMetadata
+    func preflight(plans: [PreviewPlanRequest], replace: Bool) async throws -> PreflightPayload
     func preview(plans: [PreviewPlanRequest]) async throws -> PreviewPayload
 }
 
@@ -214,6 +277,12 @@ struct BridgeArchiveClient: ArchiveClient {
     func inspect(url: String) async throws -> InspectionMetadata {
         try await Task.detached {
             try inspectSynchronously(url: url)
+        }.value
+    }
+
+    func preflight(plans: [PreviewPlanRequest], replace: Bool) async throws -> PreflightPayload {
+        try await Task.detached {
+            try preflightSynchronously(plans: plans, replace: replace)
         }.value
     }
 
@@ -260,7 +329,7 @@ struct BridgeArchiveClient: ArchiveClient {
         }
         if process.isRunning {
             process.terminate()
-            throw ArchiveClientError.timedOut
+            throw ArchiveClientError.timedOut("Metadata inspection timed out.")
         }
 
         let responseData = output.fileHandleForReading.readDataToEndOfFile()
@@ -274,6 +343,51 @@ struct BridgeArchiveClient: ArchiveClient {
             throw ArchiveClientError.inspectionFailed(payload.errorCode ?? "inspection_failed", payload.message ?? "Metadata inspection failed.")
         }
         return metadata
+    }
+
+    private func preflightSynchronously(plans: [PreviewPlanRequest], replace: Bool) throws -> PreflightPayload {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        process.arguments = ["ytak-bridge"]
+        let input = Pipe()
+        let output = Pipe()
+        process.standardInput = input
+        process.standardOutput = output
+        process.standardError = FileHandle.standardError
+
+        let request = PreflightBridgeRequest(
+            protocolVersion: 1,
+            requestID: UUID(),
+            operation: "preflight",
+            payload: PreflightRequestPayload(plans: plans, replace: replace)
+        )
+        do {
+            try process.run()
+        } catch {
+            throw ArchiveClientError.bridgeUnavailable("Unable to start ytak-bridge: \(error.localizedDescription)")
+        }
+        let requestData = try JSONEncoder().encode(request)
+        input.fileHandleForWriting.write(requestData)
+        input.fileHandleForWriting.write(Data([10]))
+        try input.fileHandleForWriting.close()
+
+        let deadline = Date().addingTimeInterval(timeout)
+        while process.isRunning && Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        if process.isRunning {
+            process.terminate()
+            throw ArchiveClientError.timedOut("Preflight request timed out.")
+        }
+
+        let responseData = output.fileHandleForReading.readDataToEndOfFile()
+        guard let response = try? JSONDecoder().decode(PreflightBridgeResponse.self, from: responseData), response.ok else {
+            throw ArchiveClientError.invalidResponse
+        }
+        guard let payload = response.payload else {
+            throw ArchiveClientError.invalidResponse
+        }
+        return payload
     }
 
     private func previewSynchronously(plans: [PreviewPlanRequest]) throws -> PreviewPayload {
@@ -308,7 +422,7 @@ struct BridgeArchiveClient: ArchiveClient {
         }
         if process.isRunning {
             process.terminate()
-            throw ArchiveClientError.timedOut
+            throw ArchiveClientError.timedOut("Preview request timed out.")
         }
 
         let responseData = output.fileHandleForReading.readDataToEndOfFile()

@@ -59,8 +59,8 @@ History and archives belong in platform user data directories. Queue data, cooki
 
 ## Deferred work
 
-- expose preflight decisions through the macOS adapter
-- connect preflight skip/replace decisions to the Preview and Archive actions
+- require explicit replace confirmation before archive execution
+- connect preflight skip/replace decisions to the Archive action
 - local JSON bridge archive execution for the macOS adapter
 - attribution for pure process-level yt-dlp failures without item events
 - MCP adapter
