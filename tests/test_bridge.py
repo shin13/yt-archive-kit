@@ -13,7 +13,7 @@ from uuid import uuid4
 
 from yt_archive_core.domain import MediaMetadata
 from yt_archive_core.history import HistoryRecord, HistoryStore
-from yt_archive_core.ports import MetadataInspectionError
+from yt_archive_core.ports import MetadataInspectionError, ProcessResult
 from ytak_cli.bridge import serve
 
 
@@ -25,8 +25,22 @@ class UnavailableInspector:
         raise MetadataInspectionError("inspection_unavailable", "not configured")
 
 
-def test_bridge_returns_unavailable_response_without_explicit_archive_fixture():
-    """Archive does not silently fall back to fake or real execution."""
+class ProductionDownloader:
+    """Provide deterministic process evidence for the production bridge seam test."""
+
+    def __init__(self, output_path: Path) -> None:
+        """Store the output path used as downloader evidence."""
+        self.output_path = output_path
+
+    def download(self, request, config) -> ProcessResult:
+        """Return successful output evidence without contacting a network service."""
+        self.output_path.parent.mkdir(parents=True, exist_ok=True)
+        self.output_path.write_bytes(b"production seam output")
+        return ProcessResult(returncode=0, stdout="", stderr="", output_paths=(self.output_path,))
+
+
+def test_bridge_rejects_archive_request_without_required_configuration():
+    """Archive requests without plans and paths return a stable validation error."""
     request_id = uuid4()
     input_stream = io.StringIO(
         json.dumps({"protocol_version": 1, "request_id": str(request_id), "operation": "archive", "payload": {}}) + "\n"
@@ -38,7 +52,42 @@ def test_bridge_returns_unavailable_response_without_explicit_archive_fixture():
     response = json.loads(output_stream.getvalue())
     assert response["request_id"] == str(request_id)
     assert response["ok"] is False
-    assert response["error"]["code"] == "archive_unavailable"
+    assert response["error"]["code"] == "invalid_request"
+
+
+def test_bridge_production_archive_delegates_to_core_downloader(tmp_path: Path):
+    """Non-fixture archive requests use the production downloader seam."""
+    item_id = uuid4()
+    variant_id = uuid4()
+    request = {
+        "protocol_version": 1,
+        "request_id": str(uuid4()),
+        "operation": "archive",
+        "payload": {
+            "output_root": str(tmp_path / "media"),
+            "archive_file": str(tmp_path / "archive.txt"),
+            "plans": [
+                {
+                    "item_id": str(item_id),
+                    "url": "https://example.com/video",
+                    "variants": [
+                        {"variant_id": str(variant_id), "mode": "video", "preset": "video_720p"},
+                    ],
+                }
+            ],
+        },
+    }
+    output_stream = io.StringIO()
+    downloader = ProductionDownloader(tmp_path / "media" / "output.mp4")
+
+    with patch("ytak_cli.bridge.YtDlpDownloader", return_value=downloader) as factory:
+        serve(io.StringIO(json.dumps(request) + "\n"), output_stream)
+
+    response = json.loads(output_stream.getvalue())
+    assert response["ok"] is True
+    assert response["payload"]["status"] == "succeeded"
+    assert response["payload"]["items"][0]["variant_id"] == str(variant_id)
+    factory.assert_called_once_with()
 
 
 def test_bridge_returns_protocol_error_for_malformed_input():

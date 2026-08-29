@@ -8,11 +8,11 @@ from __future__ import annotations
 import os
 import sys
 from pathlib import Path
-from typing import TextIO
-from uuid import UUID
+from typing import TextIO, cast
+from uuid import UUID, uuid4
 
 from yt_archive_core.application import ArchiveService, InspectUrl, PreflightArchive, PreviewArchive
-from yt_archive_core.config import ArchiveConfig
+from yt_archive_core.config import ArchiveConfig, PresetName
 from yt_archive_core.domain import (
     ArchiveItemPlan,
     ArchiveJobResult,
@@ -23,6 +23,7 @@ from yt_archive_core.domain import (
     MediaMetadata,
 )
 from yt_archive_core.history import HistoryStore
+from yt_archive_core.infrastructure.downloader import YtDlpDownloader
 from yt_archive_core.infrastructure.metadata import YtDlpMetadataInspector
 from yt_archive_core.infrastructure.presence import HistoryArchivePresence
 from yt_archive_core.ports import MetadataInspectionError, ProcessResult
@@ -286,9 +287,7 @@ def _archive_plans(payload: dict[str, object]) -> list[ArchiveItemPlan]:
 
 
 def _archive_payload(payload: dict[str, object]) -> dict[str, object]:
-    """Run an explicitly enabled fixture archive through the core service."""
-    if payload.get("fixture_archive") is not True:
-        raise RuntimeError("archive execution is unavailable unless fixture_archive is true")
+    """Execute fixture or production archive work through the core service."""
     plans = _archive_plans(payload)
     output_root_value = payload.get("output_root")
     archive_file_value = payload.get("archive_file")
@@ -296,26 +295,48 @@ def _archive_payload(payload: dict[str, object]) -> dict[str, object]:
         raise TypeError("output_root must be a non-blank string")
     if not isinstance(archive_file_value, str) or not archive_file_value.strip():
         raise TypeError("archive_file must be a non-blank string")
-    raw_results = payload.get("fixture_results", [])
-    if not isinstance(raw_results, list):
-        raise TypeError("fixture_results must be an array")
-    fixture_results: dict[UUID, dict[str, object]] = {}
-    for raw_result in raw_results:
-        if not isinstance(raw_result, dict):
-            raise TypeError("each fixture result must be an object")
-        variant_id = _required_uuid(raw_result.get("variant_id"), "variant_id")
-        if variant_id in fixture_results:
-            raise ValueError("fixture results must have unique variant identity")
-        fixture_results[variant_id] = raw_result
     output_root = Path(output_root_value).expanduser()
-    config = ArchiveConfig(
-        preset="video_720p",
-        output_root=output_root,
-        archive_file=Path(archive_file_value).expanduser(),
-    )
-    history_store = HistoryStore(config.archive_file.parent / "history.jsonl", config.archive_file.parent / "history.md")
-    result = ArchiveService(FixtureDownloader(output_root, fixture_results), history_store).run_plans(plans, config)
-    return _preview_payload(result)
+    archive_file = Path(archive_file_value).expanduser()
+    history_store = HistoryStore(archive_file.parent / "history.jsonl", archive_file.parent / "history.md")
+
+    if payload.get("fixture_archive") is True:
+        raw_results = payload.get("fixture_results", [])
+        if not isinstance(raw_results, list):
+            raise TypeError("fixture_results must be an array")
+        fixture_results: dict[UUID, dict[str, object]] = {}
+        for raw_result in raw_results:
+            if not isinstance(raw_result, dict):
+                raise TypeError("each fixture result must be an object")
+            variant_id = _required_uuid(raw_result.get("variant_id"), "variant_id")
+            if variant_id in fixture_results:
+                raise ValueError("fixture results must have unique variant identity")
+            fixture_results[variant_id] = raw_result
+        config = ArchiveConfig(preset="video_720p", output_root=output_root, archive_file=archive_file)
+        result = ArchiveService(FixtureDownloader(output_root, fixture_results), history_store).run_plans(plans, config)
+        return _preview_payload(result)
+
+    timeout_value = payload.get("timeout_seconds")
+    if timeout_value is not None and not isinstance(timeout_value, (int, float, str)):
+        raise TypeError("timeout_seconds must be numeric")
+    timeout = float(timeout_value) if timeout_value is not None else None
+    cookie_value = payload.get("cookie_file")
+    if cookie_value is not None and (not isinstance(cookie_value, str) or not cookie_value.strip()):
+        raise TypeError("cookie_file must be a non-blank string")
+    cookie_file = Path(cookie_value).expanduser() if isinstance(cookie_value, str) else None
+    job_id = uuid4()
+    items = []
+    downloader = YtDlpDownloader()
+    for request in [request for plan in plans for request in plan.to_requests()]:
+        config = ArchiveConfig(
+            preset=cast(PresetName, request.preset),
+            output_root=output_root,
+            archive_file=archive_file,
+            cookie_file=cookie_file,
+            timeout_seconds=timeout,
+        )
+        result = ArchiveService(downloader, history_store).run([request], config, job_id=job_id)
+        items.extend(result.items)
+    return _preview_payload(ArchiveJobResult(job_id=job_id, items=tuple(items)))
 
 
 def serve(input_stream: TextIO, output_stream: TextIO) -> None:
