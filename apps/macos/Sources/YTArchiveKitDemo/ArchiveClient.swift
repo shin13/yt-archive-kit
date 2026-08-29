@@ -130,6 +130,16 @@ struct PreflightPayload: Codable, Sendable {
     let plans: [PreflightPlan]
 }
 
+struct ArchiveFixtureResult: Codable, Sendable {
+    let variantID: UUID
+    let status: String
+
+    enum CodingKeys: String, CodingKey {
+        case variantID = "variant_id"
+        case status
+    }
+}
+
 private struct FixtureMetadata: Codable {
     let title: String
     let channel: String
@@ -152,6 +162,22 @@ private struct PreviewRequestPayload: Codable, Sendable {
 private struct PreflightRequestPayload: Codable, Sendable {
     let plans: [PreviewPlanRequest]
     let replace: Bool
+}
+
+private struct ArchiveRequestPayload: Codable, Sendable {
+    let plans: [PreviewPlanRequest]
+    let fixtureArchive: Bool
+    let outputRoot: String
+    let archiveFile: String
+    let fixtureResults: [ArchiveFixtureResult]
+
+    enum CodingKeys: String, CodingKey {
+        case plans
+        case fixtureArchive = "fixture_archive"
+        case outputRoot = "output_root"
+        case archiveFile = "archive_file"
+        case fixtureResults = "fixture_results"
+    }
 }
 
 private struct BridgeRequest: Codable {
@@ -187,6 +213,20 @@ private struct PreflightBridgeRequest: Codable, Sendable {
     let requestID: UUID
     let operation: String
     let payload: PreflightRequestPayload
+
+    enum CodingKeys: String, CodingKey {
+        case protocolVersion = "protocol_version"
+        case requestID = "request_id"
+        case operation
+        case payload
+    }
+}
+
+private struct ArchiveBridgeRequest: Codable, Sendable {
+    let protocolVersion: Int
+    let requestID: UUID
+    let operation: String
+    let payload: ArchiveRequestPayload
 
     enum CodingKeys: String, CodingKey {
         case protocolVersion = "protocol_version"
@@ -253,6 +293,7 @@ enum ArchiveClientError: LocalizedError {
     case bridgeUnavailable(String)
     case invalidResponse
     case inspectionFailed(String, String)
+    case operationFailed(String)
     case timedOut(String)
 
     var errorDescription: String? {
@@ -260,6 +301,7 @@ enum ArchiveClientError: LocalizedError {
         case .bridgeUnavailable(let message): return message
         case .invalidResponse: return "The archive bridge returned an invalid response."
         case .inspectionFailed(_, let message): return message
+        case .operationFailed(let message): return message
         case .timedOut(let message): return message
         }
     }
@@ -269,6 +311,7 @@ protocol ArchiveClient {
     func inspect(url: String) async throws -> InspectionMetadata
     func preflight(plans: [PreviewPlanRequest], replace: Bool) async throws -> PreflightPayload
     func preview(plans: [PreviewPlanRequest]) async throws -> PreviewPayload
+    func archive(plans: [PreviewPlanRequest], replace: Bool) async throws -> PreviewPayload
 }
 
 struct BridgeArchiveClient: ArchiveClient {
@@ -289,6 +332,12 @@ struct BridgeArchiveClient: ArchiveClient {
     func preview(plans: [PreviewPlanRequest]) async throws -> PreviewPayload {
         try await Task.detached {
             try previewSynchronously(plans: plans)
+        }.value
+    }
+
+    func archive(plans: [PreviewPlanRequest], replace: Bool) async throws -> PreviewPayload {
+        try await Task.detached {
+            try archiveSynchronously(plans: plans, replace: replace)
         }.value
     }
 
@@ -428,6 +477,68 @@ struct BridgeArchiveClient: ArchiveClient {
         let responseData = output.fileHandleForReading.readDataToEndOfFile()
         guard let response = try? JSONDecoder().decode(PreviewBridgeResponse.self, from: responseData), response.ok else {
             throw ArchiveClientError.invalidResponse
+        }
+        guard let payload = response.payload else {
+            throw ArchiveClientError.invalidResponse
+        }
+        return payload
+    }
+
+    private func archiveSynchronously(plans: [PreviewPlanRequest], replace: Bool) throws -> PreviewPayload {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        process.arguments = ["ytak-bridge"]
+        let input = Pipe()
+        let output = Pipe()
+        process.standardInput = input
+        process.standardOutput = output
+        process.standardError = FileHandle.standardError
+
+        let fixtureMode = ProcessInfo.processInfo.environment["YTAK_BRIDGE_FIXTURE"] == "1"
+        let fixtureRoot = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+            .appendingPathComponent("ytak-archive-\(UUID().uuidString)", isDirectory: true)
+        let fixtureResults = plans.flatMap { plan in
+            plan.variants.map { variant in
+                ArchiveFixtureResult(variantID: variant.variantID, status: "succeeded")
+            }
+        }
+        let request = ArchiveBridgeRequest(
+            protocolVersion: 1,
+            requestID: UUID(),
+            operation: "archive",
+            payload: ArchiveRequestPayload(
+                plans: plans,
+                fixtureArchive: fixtureMode,
+                outputRoot: fixtureRoot.path,
+                archiveFile: fixtureRoot.appendingPathComponent("archive.txt").path,
+                fixtureResults: fixtureResults
+            )
+        )
+        do {
+            try process.run()
+        } catch {
+            throw ArchiveClientError.bridgeUnavailable("Unable to start ytak-bridge: \(error.localizedDescription)")
+        }
+        let requestData = try JSONEncoder().encode(request)
+        input.fileHandleForWriting.write(requestData)
+        input.fileHandleForWriting.write(Data([10]))
+        try input.fileHandleForWriting.close()
+
+        let deadline = Date().addingTimeInterval(timeout)
+        while process.isRunning && Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        if process.isRunning {
+            process.terminate()
+            throw ArchiveClientError.timedOut("Archive request timed out.")
+        }
+
+        let responseData = output.fileHandleForReading.readDataToEndOfFile()
+        guard let response = try? JSONDecoder().decode(PreviewBridgeResponse.self, from: responseData) else {
+            throw ArchiveClientError.invalidResponse
+        }
+        guard response.ok else {
+            throw ArchiveClientError.operationFailed(response.error?.message ?? "Archive request failed.")
         }
         guard let payload = response.payload else {
             throw ArchiveClientError.invalidResponse

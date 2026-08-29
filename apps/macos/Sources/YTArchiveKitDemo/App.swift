@@ -40,7 +40,12 @@ enum ItemStatus: String {
     case inspecting = "Inspecting…"
     case archiving = "Archiving…"
     case completed = "Completed"
+    case skipped = "Skipped"
+    case partial = "Partially completed"
+    case cancelled = "Cancelled"
+    case timedOut = "Timed out"
     case failed = "Inspection failed"
+    case archiveFailed = "Archive failed"
 
     var icon: String {
         switch self {
@@ -48,7 +53,11 @@ enum ItemStatus: String {
         case .inspecting: return "arrow.triangle.2.circlepath"
         case .archiving: return "arrow.down.circle"
         case .completed: return "checkmark.circle.fill"
-        case .failed: return "exclamationmark.triangle.fill"
+        case .skipped: return "arrow.right.circle"
+        case .partial: return "exclamationmark.circle"
+        case .cancelled: return "xmark.circle"
+        case .timedOut: return "clock.badge.exclamationmark"
+        case .failed, .archiveFailed: return "exclamationmark.triangle.fill"
         }
     }
 
@@ -58,7 +67,10 @@ enum ItemStatus: String {
         case .inspecting: return .blue
         case .archiving: return .orange
         case .completed: return .green
-        case .failed: return .red
+        case .skipped: return .orange
+        case .partial: return .orange
+        case .cancelled, .timedOut: return .red
+        case .failed, .archiveFailed: return .red
         }
     }
 }
@@ -461,7 +473,7 @@ struct ContentView: View {
                     archivePlansPendingConfirmation = plans
                     showingReplaceConfirmation = true
                 } else {
-                    runMockArchive()
+                    runArchive(plans: plans, replace: false)
                 }
             } catch {
                 previewError = error.localizedDescription
@@ -483,7 +495,7 @@ struct ContentView: View {
                     previewError = "Archive was not approved for every selected output."
                     return
                 }
-                runMockArchive()
+                runArchive(plans: plans, replace: true)
             } catch {
                 previewError = error.localizedDescription
             }
@@ -515,14 +527,43 @@ struct ContentView: View {
         }
     }
 
-    private func runMockArchive() {
-        for index in queue.indices {
+    private func runArchive(plans: [PreviewPlanRequest], replace: Bool) {
+        for index in queue.indices where plans.contains(where: { $0.itemID == queue[index].id }) {
             queue[index].status = .archiving
+            queue[index].errorMessage = nil
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-            for index in queue.indices {
-                queue[index].status = .completed
+        Task { @MainActor in
+            do {
+                let payload = try await archiveClient.archive(plans: plans, replace: replace)
+                for parent in payload.parents {
+                    guard let index = queue.firstIndex(where: { $0.id == parent.itemID }) else { continue }
+                    queue[index].status = itemStatus(for: parent.status)
+                    queue[index].errorMessage = payload.items
+                        .filter { $0.itemID == parent.itemID && $0.message != nil }
+                        .compactMap(\.message)
+                        .joined(separator: " ")
+                    if queue[index].errorMessage?.isEmpty == true {
+                        queue[index].errorMessage = nil
+                    }
+                }
+            } catch {
+                for index in queue.indices where plans.contains(where: { $0.itemID == queue[index].id }) {
+                    queue[index].status = .archiveFailed
+                    queue[index].errorMessage = error.localizedDescription
+                }
             }
+        }
+    }
+
+    private func itemStatus(for status: String) -> ItemStatus {
+        switch status {
+        case "succeeded": return .completed
+        case "skipped": return .skipped
+        case "partial": return .partial
+        case "cancelled": return .cancelled
+        case "timed_out": return .timedOut
+        case "failed": return .archiveFailed
+        default: return .archiveFailed
         }
     }
 }
