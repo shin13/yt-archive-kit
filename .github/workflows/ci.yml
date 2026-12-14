@@ -2,46 +2,16 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, redesign/macos-native]
   pull_request:
-  schedule:
-    - cron: "17 3 * * 1"
 
 jobs:
-  unit:
-    name: Unit tests (${{ matrix.os }}, Python ${{ matrix.python-version }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-        python-version: ["3.11", "3.12", "3.13"]
+  swift-test:
+    name: Swift unit tests (macOS)
+    runs-on: macos-14
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python-version }}
-      - uses: astral-sh/setup-uv@v6
-        with:
-          enable-cache: true
-      - name: Install ffmpeg (Ubuntu)
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
-      - name: Install ffmpeg (macOS)
-        if: runner.os == 'macOS'
-        run: brew list ffmpeg >/dev/null 2>&1 || brew install ffmpeg
-      - run: uv sync
-      - run: uv run pytest
-      - run: uv run ruff check .
-
-  package-build:
-    name: Build distributable packages
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - uses: astral-sh/setup-uv@v6
-      - run: uv build --package yt-archive-core
-      - run: uv build --package ytak-cli
+      - name: Run Swift unit tests
+        run: swift test
+      - name: Build YTK executable
+        run: swift build -c release --product YTK

@@ -1,40 +1,35 @@
-# Architecture notes
+# YTK Architecture
 
-## Boundaries
-
-- `packages/yt_archive_core` owns queue, domain contracts, application orchestration, history, and download infrastructure.
-- `apps/cli` owns argument parsing, local path defaults, summaries, and exit-code presentation.
-- `apps/mcp` and `apps/macos` remain adapters over the core contract.
-
-## Core flow
+## Package Layout
 
 ```text
-queue.json
-  → ArchiveRequest + ArchiveConfig
-  → ArchiveService
-  → DownloaderPort
-  → ProcessRunnerPort / yt-dlp
-  → ProcessResult / ProcessItemResult
-  → ArchiveItemResult / ArchiveJobResult
-  → JSONL history + Markdown view
+Package.swift
+├── Sources/YTKCore   # Foundation-only core (Domain, Runtime, Process, YtDlp, Storage, Services)
+├── Sources/YTKUI     # SwiftUI Views + @Observable AppState
+├── Sources/YTKApp    # Thin @main executable & NSApplicationDelegate quit guard
+├── Tests/YTKCoreTests
+└── scripts/          # fetch-binaries.sh, bundle-app.sh, generate-icon.swift
 ```
 
-The process boundary uses argument lists, captured stdout/stderr, timeout handling, and process-group termination on cancellation. The application layer owns status aggregation and history mapping; it does not print or invoke subprocesses directly.
+## Self-Contained Runtime Resolution
 
-## Current result semantics
+`BinaryResolver` resolves `yt-dlp` in priority order:
 
-- A successful item requires a non-empty regular output file.
-- An archive hit is `skipped`, not `succeeded`.
-- Mixed item outcomes produce `partial` and a non-zero CLI exit code.
-- Missing indexed playlist completion events produce `partial_playlist_failure`.
-- `before_dl:YTAK_ITEM_START` and `after_move:YTAK_ITEM` events are paired by URL and playlist index; missing completion becomes an item-level partial failure.
-- A process-level playlist failure without any item event is retained as an unattributed failure result.
+1. Explicit custom path in Settings (if set and executable)
+2. Managed self-updated binary at `~/Library/Application Support/YTK/bin/yt-dlp`
+3. Bundled standalone binary at `YTK.app/Contents/Resources/bin/yt-dlp`
+4. Local `vendor/bin/yt-dlp` (dev convenience)
+5. System fallback (`/opt/homebrew/bin`, `/usr/local/bin`)
 
-## Runtime data and security
+`ffmpeg` and `ffprobe` resolve from `YTK.app/Contents/Resources/bin/` and are explicitly passed to `yt-dlp` via `--ffmpeg-location`.
 
-History and archives belong in platform user data directories. Queue data, cookies, logs, download archives, and media are runtime data and must not enter source control. Downloads are explicit user actions; DRM and access-control bypass are out of scope.
+## Process Lifecycle & Cancellation
 
-## Deferred work
+`POSIXProcessRunner` launches external binaries via `posix_spawn` with `POSIX_SPAWN_SETPGROUP` (atomically placing the child in its own process group `pgid == pid`) and redirects `stdin` to `/dev/null`. Cancellation or timeout sends `SIGTERM` to `-pgid` followed by `SIGKILL` after 2 seconds if still alive, ensuring both `yt-dlp` and spawned `ffmpeg` children exit cleanly without orphans.
 
-- attribution for pure process-level yt-dlp failures without item events
-- MCP and macOS adapters
+## Archive & Presence Semantics
+
+- One `QueueItem` holds independent Audio (`MP3`) and Video (`720p` | `1080p`) toggles (enforcing ≥1 selected output).
+- Each selected preset runs as an independent variant; parent status aggregates child outcomes (`succeeded`, `skipped`, `partial`, `failed`, `cancelled`, `timed_out`).
+- `HistoryStore` appends terminal variant outcomes to canonical JSONL (`~/Library/Application Support/YTK/history.jsonl`).
+- `PresenceChecker` treats a `(url, mode)` pair as already archived only when a succeeded history record exists **and** at least one recorded output file still exists and is non-empty on disk.

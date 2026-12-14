@@ -1,11 +1,12 @@
-# Contributor instructions
+# Contributor Instructions
 
-## Project rules
+## Project Rules
 
-- CLI command is `ytak`.
-- Keep download/archive behavior in `packages/yt_archive_core`.
-- Keep CLI, MCP, and macOS layers as adapters over the core contract.
-- Use uv: `uv sync`, `uv run pytest`, `uv run ruff check .`.
-- Never commit cookies, browser exports, downloaded media, queue data, logs, or personal URLs.
+- App name is `YTK` (`YTK.app`), a self-contained native macOS 14+ SwiftUI desktop app.
+- Keep all business logic, yt-dlp command building, parsers, process-group lifecycle, persistence, and self-update verification in `Sources/YTKCore` (zero SwiftUI dependency).
+- Keep SwiftUI views and `@Observable` state in `Sources/YTKUI`, and keep `Sources/YTKApp` as a minimal `@main` entrypoint so migrating to a thin Xcode wrapper remains trivial.
+- Every Swift and shell source file starts with a 2-line repo-relative header (`// Path:` / `// Brief:` or `# Path:` / `# Brief:`).
+- Standard verification: `swift test` and `./scripts/bundle-app.sh`.
+- Never commit bundled binaries (`vendor/bin/`), built apps (`dist/`, `*.app`), cookies, downloaded media, queue/history data, logs, or personal URLs.
 - Do not bypass DRM or access controls.
-- Keep local runtime state outside the repository.
+- Keep all local runtime state in `~/Library/Application Support/YTK/` (never inside the repository).
