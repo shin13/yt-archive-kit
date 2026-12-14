@@ -1,0 +1,310 @@
+// Path: Sources/YTKCore/Domain/AppSettings.swift
+// Brief: Define persistent user settings for output folders, formats, subtitles, opt-in authentication, and updates.
+
+import Foundation
+
+public enum AppLanguage: String, Codable, Sendable, CaseIterable, Identifiable {
+    case zhHant = "zh-Hant"
+    case en = "en"
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .zhHant: return "繁體中文"
+        case .en: return "English"
+        }
+    }
+}
+
+public enum AppearanceMode: String, Codable, Sendable, CaseIterable, Identifiable {
+    case system
+    case light
+    case dark
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .system: return "System"
+        case .light: return "Light"
+        case .dark: return "Dark"
+        }
+    }
+
+    public var symbolName: String {
+        switch self {
+        case .system: return "circle.lefthalf.filled"
+        case .light: return "sun.max"
+        case .dark: return "moon"
+        }
+    }
+
+    public var next: AppearanceMode {
+        switch self {
+        case .system: return .light
+        case .light: return .dark
+        case .dark: return .system
+        }
+    }
+}
+
+public enum CookieSourceMode: String, Codable, Sendable, CaseIterable, Identifiable {
+    case none
+    case appSession = "app_session"
+    case browser
+    case file
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .none: return "None"
+        case .appSession: return "YouTube Login"
+        case .browser: return "Browser"
+        case .file: return "Cookies File"
+        }
+    }
+}
+
+public enum SupportedBrowser: String, Codable, Sendable, CaseIterable, Identifiable {
+    case chrome
+    case firefox
+    case safari
+    case brave
+    case edge
+    case vivaldi
+    case opera
+    case chromium
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .chrome: return "Google Chrome"
+        case .firefox: return "Firefox"
+        case .safari: return "Safari"
+        case .brave: return "Brave"
+        case .edge: return "Microsoft Edge"
+        case .vivaldi: return "Vivaldi"
+        case .opera: return "Opera"
+        case .chromium: return "Chromium"
+        }
+    }
+
+    public var macOSPermissionHint: String {
+        switch self {
+        case .firefox:
+            return "Firefox stores cookies unencrypted and typically works without extra macOS prompts."
+        case .safari:
+            return "Safari requires granting Full Disk Access to YTK in System Settings → Privacy & Security."
+        case .chrome, .brave, .edge, .vivaldi, .opera, .chromium:
+            return "macOS may ask once for Keychain permission to decrypt Chromium browser cookies."
+        }
+    }
+}
+
+public struct AuthSettings: Codable, Sendable, Equatable {
+    public var mode: CookieSourceMode
+    public var browser: SupportedBrowser
+    public var browserProfile: String
+    public var cookieFilePath: String
+
+    public init(
+        mode: CookieSourceMode = .none,
+        browser: SupportedBrowser = .chrome,
+        browserProfile: String = "",
+        cookieFilePath: String = ""
+    ) {
+        self.mode = mode
+        self.browser = browser
+        self.browserProfile = browserProfile
+        self.cookieFilePath = cookieFilePath
+    }
+
+    /// Return safe yt-dlp authentication arguments for the configured opt-in source.
+    public func ytDlpArguments(appPaths: AppPaths = .live, targetURL: String? = nil) -> [String] {
+        switch mode {
+        case .none:
+            return []
+        case .appSession:
+            if let targetURL,
+               let components = URLComponents(string: targetURL),
+               (components.scheme?.lowercased() != "https" || !NetscapeCookieFormatter.isYouTubeHost(components.host ?? ""))
+            {
+                // Never send YouTube session cookies over cleartext HTTP or to non-YouTube domains.
+                return []
+            }
+            let path = appPaths.sessionCookiesFile.path
+            guard FileManager.default.fileExists(atPath: path) else { return [] }
+            return ["--cookies=\(path)"]
+        case .browser:
+            let rawProfile = browserProfile.trimmingCharacters(in: .whitespacesAndNewlines)
+            let resolvedProfile = rawProfile.hasPrefix("~")
+                ? (rawProfile as NSString).expandingTildeInPath
+                : rawProfile
+            let spec = resolvedProfile.isEmpty ? browser.rawValue : "\(browser.rawValue):\(resolvedProfile)"
+            return ["--cookies-from-browser", spec]
+        case .file:
+            let trimmed = cookieFilePath.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return [] }
+            let expanded = (trimmed as NSString).expandingTildeInPath
+            return ["--cookies=\(expanded)"]
+        }
+    }
+}
+
+public struct SubtitleSettings: Codable, Sendable, Equatable {
+    public var enabled: Bool
+    public var languages: [String]
+    public var embed: Bool
+
+    public init(
+        enabled: Bool = true,
+        languages: [String] = ["zh-TW", "en.*"],
+        embed: Bool = true
+    ) {
+        self.enabled = enabled
+        self.languages = languages
+        self.embed = embed
+    }
+
+    public var languageSpec: String {
+        let cleaned = languages
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        return cleaned.isEmpty ? "zh-TW,en.*" : cleaned.joined(separator: ",")
+    }
+}
+
+public struct AppSettings: Codable, Sendable, Equatable {
+    public static let minConcurrency = 1
+    public static let maxConcurrency = 4
+
+    public var videoOutputRoot: String
+    public var audioOutputRoot: String
+    public var defaultSelection: VariantSelection
+    public var maxConcurrentDownloads: Int
+    public var subtitles: SubtitleSettings
+    public var auth: AuthSettings
+    public var language: AppLanguage
+    public var appearance: AppearanceMode
+    public var gentlePacingEnabled: Bool
+    public var checkYtDlpUpdatesOnLaunch: Bool
+    public var notifyOnBackgroundCompletion: Bool
+    public var customYtDlpPath: String
+    public var customFFmpegDirectory: String
+    public var downloadTimeoutSeconds: Int
+
+    public init(
+        videoOutputRoot: String = AppPaths.defaultVideoRootPath,
+        audioOutputRoot: String = AppPaths.defaultAudioRootPath,
+        defaultSelection: VariantSelection = VariantSelection(includeAudio: false, videoQuality: .p1080),
+        maxConcurrentDownloads: Int = 2,
+        subtitles: SubtitleSettings = SubtitleSettings(),
+        auth: AuthSettings = AuthSettings(),
+        language: AppLanguage = .zhHant,
+        appearance: AppearanceMode = .system,
+        gentlePacingEnabled: Bool = false,
+        checkYtDlpUpdatesOnLaunch: Bool = false,
+        notifyOnBackgroundCompletion: Bool = true,
+        customYtDlpPath: String = "",
+        customFFmpegDirectory: String = "",
+        downloadTimeoutSeconds: Int = 3600
+    ) {
+        self.videoOutputRoot = videoOutputRoot
+        self.audioOutputRoot = audioOutputRoot
+        self.defaultSelection = defaultSelection
+        self.maxConcurrentDownloads = min(max(maxConcurrentDownloads, Self.minConcurrency), Self.maxConcurrency)
+        self.subtitles = subtitles
+        self.auth = auth
+        self.language = language
+        self.appearance = appearance
+        self.gentlePacingEnabled = gentlePacingEnabled
+        self.checkYtDlpUpdatesOnLaunch = checkYtDlpUpdatesOnLaunch
+        self.notifyOnBackgroundCompletion = notifyOnBackgroundCompletion
+        self.customYtDlpPath = customYtDlpPath
+        self.customFFmpegDirectory = customFFmpegDirectory
+        self.downloadTimeoutSeconds = max(downloadTimeoutSeconds, 60)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case videoOutputRoot
+        case audioOutputRoot
+        case defaultSelection
+        case maxConcurrentDownloads
+        case subtitles
+        case auth
+        case cookieFilePath // Legacy key fallback for seamless upgrade
+        case language
+        case appearance
+        case gentlePacingEnabled
+        case checkYtDlpUpdatesOnLaunch
+        case notifyOnBackgroundCompletion
+        case customYtDlpPath
+        case customFFmpegDirectory
+        case downloadTimeoutSeconds
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.videoOutputRoot = try container.decodeIfPresent(String.self, forKey: .videoOutputRoot) ?? AppPaths.defaultVideoRootPath
+        self.audioOutputRoot = try container.decodeIfPresent(String.self, forKey: .audioOutputRoot) ?? AppPaths.defaultAudioRootPath
+        self.defaultSelection = try container.decodeIfPresent(VariantSelection.self, forKey: .defaultSelection)
+            ?? VariantSelection(includeAudio: false, videoQuality: .p1080)
+        let rawConcurrency = try container.decodeIfPresent(Int.self, forKey: .maxConcurrentDownloads) ?? 2
+        self.maxConcurrentDownloads = min(max(rawConcurrency, Self.minConcurrency), Self.maxConcurrency)
+        self.subtitles = try container.decodeIfPresent(SubtitleSettings.self, forKey: .subtitles) ?? SubtitleSettings()
+
+        if let decodedAuth = try container.decodeIfPresent(AuthSettings.self, forKey: .auth) {
+            self.auth = decodedAuth
+        } else if let legacyCookie = try container.decodeIfPresent(String.self, forKey: .cookieFilePath),
+                  !legacyCookie.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        {
+            self.auth = AuthSettings(mode: .file, cookieFilePath: legacyCookie)
+        } else {
+            self.auth = AuthSettings()
+        }
+
+        self.language = try container.decodeIfPresent(AppLanguage.self, forKey: .language) ?? .zhHant
+        self.appearance = try container.decodeIfPresent(AppearanceMode.self, forKey: .appearance) ?? .system
+        self.gentlePacingEnabled = try container.decodeIfPresent(Bool.self, forKey: .gentlePacingEnabled) ?? false
+        self.checkYtDlpUpdatesOnLaunch = try container.decodeIfPresent(Bool.self, forKey: .checkYtDlpUpdatesOnLaunch) ?? false
+        self.notifyOnBackgroundCompletion = try container.decodeIfPresent(Bool.self, forKey: .notifyOnBackgroundCompletion) ?? true
+        self.customYtDlpPath = try container.decodeIfPresent(String.self, forKey: .customYtDlpPath) ?? ""
+        self.customFFmpegDirectory = try container.decodeIfPresent(String.self, forKey: .customFFmpegDirectory) ?? ""
+        let rawTimeout = try container.decodeIfPresent(Int.self, forKey: .downloadTimeoutSeconds) ?? 3600
+        self.downloadTimeoutSeconds = max(rawTimeout, 60)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(videoOutputRoot, forKey: .videoOutputRoot)
+        try container.encode(audioOutputRoot, forKey: .audioOutputRoot)
+        try container.encode(defaultSelection, forKey: .defaultSelection)
+        try container.encode(maxConcurrentDownloads, forKey: .maxConcurrentDownloads)
+        try container.encode(subtitles, forKey: .subtitles)
+        try container.encode(auth, forKey: .auth)
+        try container.encode(language, forKey: .language)
+        try container.encode(appearance, forKey: .appearance)
+        try container.encode(gentlePacingEnabled, forKey: .gentlePacingEnabled)
+        try container.encode(checkYtDlpUpdatesOnLaunch, forKey: .checkYtDlpUpdatesOnLaunch)
+        try container.encode(notifyOnBackgroundCompletion, forKey: .notifyOnBackgroundCompletion)
+        try container.encode(customYtDlpPath, forKey: .customYtDlpPath)
+        try container.encode(customFFmpegDirectory, forKey: .customFFmpegDirectory)
+        try container.encode(downloadTimeoutSeconds, forKey: .downloadTimeoutSeconds)
+    }
+
+    public var effectiveMaxConcurrentDownloads: Int {
+        gentlePacingEnabled ? 1 : maxConcurrentDownloads
+    }
+
+    public func outputRoot(for mode: ArchiveMode) -> URL {
+        let raw = (mode == .video ? videoOutputRoot : audioOutputRoot)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let effective = raw.isEmpty
+            ? (mode == .video ? AppPaths.defaultVideoRootPath : AppPaths.defaultAudioRootPath)
+            : raw
+        return URL(fileURLWithPath: (effective as NSString).expandingTildeInPath, isDirectory: true)
+    }
+}

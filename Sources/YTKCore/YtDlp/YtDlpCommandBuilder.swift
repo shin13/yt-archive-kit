@@ -1,0 +1,185 @@
+// Path: Sources/YTKCore/YtDlp/YtDlpCommandBuilder.swift
+// Brief: Construct safe, isolated yt-dlp argument lists with --ignore-config, --, JSON item events, and filename trimming.
+
+import Foundation
+
+public struct ArchiveExecutionPlan: Sendable, Equatable {
+    public let url: String
+    public let preset: ArchivePreset
+    public let isPlaylist: Bool
+    public let outputRoot: URL
+    public let archiveIndexFile: URL?
+    public let replaceExisting: Bool
+    public let settings: AppSettings
+    public let toolchain: ResolvedToolchain
+
+    public init(
+        url: String,
+        preset: ArchivePreset,
+        isPlaylist: Bool,
+        outputRoot: URL,
+        archiveIndexFile: URL? = nil,
+        replaceExisting: Bool = false,
+        settings: AppSettings,
+        toolchain: ResolvedToolchain
+    ) {
+        self.url = url
+        self.preset = preset
+        self.isPlaylist = isPlaylist
+        self.outputRoot = outputRoot
+        self.archiveIndexFile = archiveIndexFile
+        self.replaceExisting = replaceExisting
+        self.settings = settings
+        self.toolchain = toolchain
+    }
+}
+
+public enum YtDlpCommandBuilder {
+    public static let progressPrefix = "YTK_PROGRESS\t"
+    public static let itemStartPrefix = "YTK_ITEM_START\t"
+    public static let itemDonePrefix = "YTK_ITEM_DONE\t"
+
+    public static func buildInspectArguments(
+        url: String,
+        auth: AuthSettings = AuthSettings(),
+        toolchain: ResolvedToolchain? = nil,
+        appPaths: AppPaths = .live
+    ) -> [String] {
+        var args = [
+            "--ignore-config",
+            "--no-color",
+            "--dump-single-json",
+            "--flat-playlist",
+            "--no-download",
+            "--no-warnings",
+            "--no-progress",
+        ]
+        if let qjs = toolchain?.quickJS {
+            args.append(contentsOf: ["--js-runtimes", "quickjs:\(qjs.url.path)"])
+        }
+        args.append(contentsOf: auth.ytDlpArguments(appPaths: appPaths, targetURL: url))
+        args.append("--")
+        args.append(url)
+        return args
+    }
+
+    public static func buildArchiveArguments(
+        plan: ArchiveExecutionPlan,
+        appPaths: AppPaths = .live
+    ) -> [String] {
+        var args: [String] = [
+            "--ignore-config",
+            "--no-color",
+        ]
+
+        if let ffmpegDir = plan.toolchain.ffmpegDirectory {
+            args.append(contentsOf: ["--ffmpeg-location", ffmpegDir.path])
+        }
+        if let qjs = plan.toolchain.quickJS {
+            args.append(contentsOf: ["--js-runtimes", "quickjs:\(qjs.url.path)"])
+        }
+
+        switch plan.preset {
+        case .video720p:
+            args.append(contentsOf: videoArguments(maxHeight: 720, subtitles: plan.settings.subtitles))
+        case .video1080p:
+            args.append(contentsOf: videoArguments(maxHeight: 1080, subtitles: plan.settings.subtitles))
+        case .audioMP3:
+            args.append(contentsOf: [
+                "-f", "bestaudio/best",
+                "--extract-audio",
+                "--audio-format", "mp3",
+                "--audio-quality", "0",
+                "--embed-thumbnail",
+                "--add-metadata",
+            ])
+        }
+
+        // Pass base directory via -P so literal '%' characters in user folder names are never interpreted as template specs.
+        args.append(contentsOf: [
+            "-P", plan.outputRoot.path,
+            "-o", relativeOutputTemplate(isPlaylist: plan.isPlaylist),
+            "--trim-filenames", "200",
+        ])
+
+        if plan.replaceExisting {
+            args.append("--force-overwrites")
+        } else if plan.isPlaylist, let archiveFile = plan.archiveIndexFile {
+            args.append(contentsOf: ["--download-archive", archiveFile.path])
+        }
+
+        args.append(contentsOf: [
+            "--retries", "5",
+            "--fragment-retries", "5",
+            "--retry-sleep", "2",
+        ])
+
+        if plan.settings.gentlePacingEnabled {
+            args.append(contentsOf: [
+                "--sleep-requests", "1.5",
+                "--sleep-interval", "5",
+                "--max-sleep-interval", "15",
+            ])
+            if plan.preset.mode == .video && plan.settings.subtitles.enabled {
+                args.append(contentsOf: ["--sleep-subtitles", "2"])
+            }
+        } else if plan.isPlaylist {
+            args.append(contentsOf: ["--sleep-requests", "1"])
+        }
+
+        args.append(contentsOf: plan.settings.auth.ytDlpArguments(appPaths: appPaths, targetURL: plan.url))
+
+        args.append(contentsOf: [
+            "--ignore-errors",
+            "--no-quiet",
+            "--newline",
+            "--progress",
+            "--progress-template",
+            "download:\(progressPrefix)%(progress._percent_str)s\t%(progress._speed_str)s\t%(progress._eta_str)s\t%(info.playlist_index)s\t%(info.n_entries)s\t%(info.channel|NA)s\t%(info.uploader|NA)s\t%(info.title)s",
+            "--print",
+            "before_dl:\(itemStartPrefix)%(.{webpage_url,title,playlist_index,n_entries})j",
+            "--print",
+            "after_move:\(itemDonePrefix)%(.{webpage_url,filepath,title,playlist_index,n_entries})j",
+        ])
+
+        args.append("--")
+        args.append(plan.url)
+        return args
+    }
+
+    public static func relativeOutputTemplate(isPlaylist: Bool) -> String {
+        if isPlaylist {
+            return "%(uploader,channel|Unknown)s/%(playlist_title|Playlist)s/%(playlist_index)02d - %(title)s.%(ext)s"
+        }
+        return "%(uploader,channel|Unknown)s/%(title)s.%(ext)s"
+    }
+
+    public static func outputTemplate(root: URL, isPlaylist: Bool) -> String {
+        "\(root.path)/\(relativeOutputTemplate(isPlaylist: isPlaylist))"
+    }
+
+    private static func videoArguments(maxHeight: Int, subtitles: SubtitleSettings) -> [String] {
+        // Use yt-dlp format-sort 'res' (smallest dimension) so both landscape (1920x1080) and vertical Shorts (1080x1920) get full resolution.
+        var args = [
+            "-f", "bv*+ba/b",
+            "-S", "res:\(maxHeight),vcodec:h264,ext:mp4:m4a",
+            "--merge-output-format", "mp4",
+            "--remux-video", "mp4",
+            "--add-metadata",
+            "--embed-thumbnail",
+        ]
+
+        if subtitles.enabled {
+            args.append(contentsOf: [
+                "--write-subs",
+                "--sub-langs=\(subtitles.languageSpec)",
+                "--convert-subs", "srt",
+            ])
+            if subtitles.embed {
+                args.append("--embed-subs")
+            }
+        }
+
+        return args
+    }
+}

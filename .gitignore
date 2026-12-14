@@ -1,11 +1,17 @@
-.venv/
-__pycache__/
-.pytest_cache/
-.ruff_cache/
 .build/
-*.py[cod]
-*.log
+.swiftpm/
+*.xcodeproj/
+*.xcworkspace/
+DerivedData/
+dist/
+*.app/
+*.dmg
+*.icns
 .DS_Store
+*.log
+
+# Bundled runtime binaries (downloaded via scripts/fetch-binaries.sh)
+vendor/bin/
 
 # Local runtime data and credentials
 .config/
