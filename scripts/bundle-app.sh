@@ -14,6 +14,8 @@ VENDOR_BIN_DIR="${ROOT_DIR}/vendor/bin"
 DIST_DIR="${ROOT_DIR}/dist"
 APP_NAME="YTK"
 APP_BUNDLE="${DIST_DIR}/${APP_NAME}.app"
+APP_VERSION="${YTK_VERSION:-1.0.0}"
+APP_VERSION="${APP_VERSION#v}"
 CONFIG="release"
 INSTALL_TO_APPLICATIONS=0
 LAUNCH_AFTER_BUILD=0
@@ -67,7 +69,7 @@ install -m 755 "${VENDOR_BIN_DIR}/ffprobe" "${APP_BUNDLE}/Contents/Resources/bin
 echo "==> Generating AppIcon.icns..."
 swift "${ROOT_DIR}/scripts/generate-icon.swift" "${APP_BUNDLE}/Contents/Resources/AppIcon.icns"
 
-cat > "${APP_BUNDLE}/Contents/Info.plist" <<'PLIST'
+cat > "${APP_BUNDLE}/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -89,7 +91,7 @@ cat > "${APP_BUNDLE}/Contents/Info.plist" <<'PLIST'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0.0</string>
+    <string>${APP_VERSION}</string>
     <key>CFBundleVersion</key>
     <string>1</string>
     <key>LSApplicationCategoryType</key>
