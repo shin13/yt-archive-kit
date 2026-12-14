@@ -5,10 +5,10 @@
 ```text
 Package.swift
 ├── Sources/YTKCore   # Foundation-only core (Domain, Runtime, Process, YtDlp, Storage, Services)
-├── Sources/YTKUI     # SwiftUI Views + @Observable AppState
+├── Sources/YTKUI     # SwiftUI Views, L10n, YTKTheme, and @Observable AppState
 ├── Sources/YTKApp    # Thin @main executable & NSApplicationDelegate quit guard
 ├── Tests/YTKCoreTests
-└── scripts/          # fetch-binaries.sh, bundle-app.sh, generate-icon.swift
+└── scripts/          # fetch-binaries.sh, bundle-app.sh, package-release.sh, generate-icon.swift
 ```
 
 ## Self-Contained Runtime Resolution
@@ -18,18 +18,20 @@ Package.swift
 1. Explicit custom path in Settings (if set and executable)
 2. Managed self-updated binary at `~/Library/Application Support/YTK/bin/yt-dlp`
 3. Bundled standalone binary at `YTK.app/Contents/Resources/bin/yt-dlp`
-4. Local `vendor/bin/yt-dlp` (dev convenience)
+4. Local `vendor/bin/yt-dlp` (`#if DEBUG` development builds only)
 5. System fallback (`/opt/homebrew/bin`, `/usr/local/bin`)
 
-`ffmpeg` and `ffprobe` resolve from `YTK.app/Contents/Resources/bin/` and are explicitly passed to `yt-dlp` via `--ffmpeg-location`.
+`ffmpeg`, `ffprobe`, and `qjs` (QuickJS-NG) resolve from `YTK.app/Contents/Resources/bin/` and are explicitly passed to `yt-dlp` via `--ffmpeg-location` and `--js-runtimes quickjs:<path>`.
 
 ## Process Lifecycle & Cancellation
 
-`POSIXProcessRunner` launches external binaries via `posix_spawn` with `POSIX_SPAWN_SETPGROUP` (atomically placing the child in its own process group `pgid == pid`) and redirects `stdin` to `/dev/null`. Cancellation or timeout sends `SIGTERM` to `-pgid` followed by `SIGKILL` after 2 seconds if still alive, ensuring both `yt-dlp` and spawned `ffmpeg` children exit cleanly without orphans.
+`POSIXProcessRunner` launches external binaries via `posix_spawn` with `POSIX_SPAWN_SETPGROUP` (atomically placing the child in its own process group `pgid == pid`), sets `FD_CLOEXEC` on all pipe ends, and redirects `stdin` to `/dev/null`. A single-thread non-blocking `poll()` loop drains stdout/stderr as raw bytes (decoded as UTF-8 once at EOF to prevent multi-byte CJK chunk splits). Cancellation or timeout sends `SIGTERM` to `-pgid` with `SIGKILL` escalation after 2 seconds (including if surviving `ffmpeg` grandchildren keep pipes open after `yt-dlp` exits). An `ActiveProcessGroupRegistry` ensures `NSApplicationDelegate.applicationShouldTerminate` terminates all active process groups before app exit.
 
-## Archive & Presence Semantics
+## Archive, Presence & Persistence Semantics
 
-- One `QueueItem` holds independent Audio (`MP3`) and Video (`720p` | `1080p`) toggles (enforcing ≥1 selected output).
-- Each selected preset runs as an independent variant; parent status aggregates child outcomes (`succeeded`, `skipped`, `partial`, `failed`, `cancelled`, `timed_out`).
-- `HistoryStore` appends terminal variant outcomes to canonical JSONL (`~/Library/Application Support/YTK/history.jsonl`).
-- `PresenceChecker` treats a `(url, mode)` pair as already archived only when a succeeded history record exists **and** at least one recorded output file still exists and is non-empty on disk.
+- One `QueueItem` holds independent Audio (`MP3`) and Video (`720p` | `1080p`) toggles (enforcing ≥1 selected output via custom `Decodable`).
+- `YtDlpCommandBuilder` enforces `--ignore-config`, `--no-color`, `--` end-of-options before URLs, `-P <outputRoot>` (preventing `%` template crashes), `--trim-filenames 200`, and single-line JSON (`%j`) item lifecycle events (`YTK_ITEM_START` / `YTK_ITEM_DONE`).
+- Each selected preset runs as an independent variant; `ParentStatusAggregator` aggregates child outcomes (`succeeded`, `skipped`, `partial` only when ≥1 variant succeeded/skipped, `failed`, `cancelled`, `timed_out`).
+- `HistoryStore` appends terminal variant outcomes to canonical JSONL (`~/Library/Application Support/YTK/history.jsonl`) using `NSLock` + `O_APPEND | O_EXLOCK` and resilient byte-level line splitting.
+- `PresenceChecker` treats a `(canonicalURL, preset)` pair as already archived only when a succeeded history record exists **and** at least one recorded output file resolves to a non-empty regular file on disk.
+- `NetscapeCookieFormatter` writes opt-in YouTube session cookies using POSIX `open(..., O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)` + `fsync` + `rename` inside a `0o700` Application Support directory.
