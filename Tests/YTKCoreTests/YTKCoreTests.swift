@@ -53,23 +53,45 @@ private func makeFakeExecutable(at url: URL) throws {
 
 @Suite("Domain & URL Parsing")
 struct DomainTests {
-    @Test("VariantSelection never drops to zero outputs")
-    func variantSelectionInvariant() {
+    @Test("VariantSelection supports multiple video qualities and never drops to zero outputs")
+    func variantSelectionInvariant() throws {
         var selection = VariantSelection(includeAudio: false, videoQuality: .p1080)
+        // Cannot deselect the sole remaining video quality
         selection.toggleVideoQuality(.p1080)
-        #expect(selection.videoQuality == .p1080)
+        #expect(selection.videoQualities == [.p1080])
         #expect(selection.selectedPresets == [.video1080p])
 
-        selection.toggleAudio()
-        #expect(selection.selectedPresets == [.video1080p, .audioMP3])
+        // Can enable both 720p and 1080p simultaneously
+        selection.toggleVideoQuality(.p720)
+        #expect(selection.videoQualities == [.p720, .p1080])
+        #expect(selection.selectedPresets == [.video720p, .video1080p])
 
+        // Can also add MP3 alongside multiple video qualities
+        selection.toggleAudio()
+        #expect(selection.selectedPresets == [.video720p, .video1080p, .audioMP3])
+
+        // Deselecting each video quality leaves MP3 active
+        selection.toggleVideoQuality(.p720)
+        #expect(selection.videoQualities == [.p1080])
         selection.toggleVideoQuality(.p1080)
-        #expect(selection.videoQuality == nil)
+        #expect(selection.videoQualities.isEmpty)
         #expect(selection.includeAudio == true)
 
         // Cannot turn off the last remaining audio output
         selection.toggleAudio()
         #expect(selection.includeAudio == true)
+
+        // Backwards-compatible decoding from legacy v1.0.0 single videoQuality JSON
+        let legacyJSON = Data(#"{"includeAudio":false,"videoQuality":"720p"}"#.utf8)
+        let decodedLegacy = try JSONDecoder().decode(VariantSelection.self, from: legacyJSON)
+        #expect(decodedLegacy.videoQualities == [.p720])
+        #expect(decodedLegacy.includeAudio == false)
+
+        // Round-trip multi-video selection
+        let multi = VariantSelection(includeAudio: true, videoQualities: [.p720, .p1080])
+        let encoded = try JSONEncoder().encode(multi)
+        let decodedMulti = try JSONDecoder().decode(VariantSelection.self, from: encoded)
+        #expect(decodedMulti == multi)
     }
 
     @Test("URLParser extracts deduplicated HTTP(S) lines in order")
@@ -116,7 +138,7 @@ struct DomainTests {
         #expect(ParentStatusAggregator.aggregate([fail, cancelled]) == .failed)
     }
 
-    @Test("QueueGrouper groups items in UX priority order: Active -> Attention -> Queued -> Completed")
+    @Test("QueueGrouper groups items in UX priority order: Active -> Inspecting -> Attention -> Ready -> Completed")
     func queueGroupingPriorityOrder() {
         let items = [
             QueueItem(url: "https://youtu.be/done", status: .succeeded),
@@ -128,11 +150,12 @@ struct DomainTests {
             QueueItem(url: "https://youtu.be/partial", status: .partial),
         ]
         let groups = QueueGrouper.group(items)
-        #expect(groups.map(\.kind) == [.active, .attention, .queued, .completed])
-        #expect(groups[0].items.map(\.url) == ["https://youtu.be/dl", "https://youtu.be/insp"])
-        #expect(groups[1].items.map(\.url) == ["https://youtu.be/err", "https://youtu.be/partial"])
-        #expect(groups[2].items.map(\.url) == ["https://youtu.be/wait"])
-        #expect(groups[3].items.map(\.url) == ["https://youtu.be/done", "https://youtu.be/skip"])
+        #expect(groups.map(\.kind) == [.active, .inspecting, .attention, .queued, .completed])
+        #expect(groups[0].items.map(\.url) == ["https://youtu.be/dl"])
+        #expect(groups[1].items.map(\.url) == ["https://youtu.be/insp"])
+        #expect(groups[2].items.map(\.url) == ["https://youtu.be/err", "https://youtu.be/partial"])
+        #expect(groups[3].items.map(\.url) == ["https://youtu.be/wait"])
+        #expect(groups[4].items.map(\.url) == ["https://youtu.be/done", "https://youtu.be/skip"])
     }
 }
 
@@ -182,6 +205,40 @@ struct YtDlpEngineTests {
         let dashDashIndex = args.lastIndex(of: "--")
         #expect(dashDashIndex != nil)
         #expect(args[dashDashIndex! + 1] == "https://www.youtube.com/watch?v=test")
+    }
+
+    @Test("Audio MP3 command respects configured MP3 audio quality and defaults to best VBR")
+    func audioMP3QualityCommandAndPersistence() throws {
+        let toolchain = ResolvedToolchain(
+            ytDlp: ResolvedBinary(url: URL(fileURLWithPath: "/app/bin/yt-dlp"), source: .appBundle),
+            ffmpeg: ResolvedBinary(url: URL(fileURLWithPath: "/app/bin/ffmpeg"), source: .appBundle),
+            ffprobe: ResolvedBinary(url: URL(fileURLWithPath: "/app/bin/ffprobe"), source: .appBundle),
+            quickJS: ResolvedBinary(url: URL(fileURLWithPath: "/app/bin/qjs"), source: .appBundle)
+        )
+
+        // Legacy settings JSON without mp3AudioQuality defaults cleanly to .bestVBR ("0").
+        let legacyDecoded = try JSONDecoder().decode(AppSettings.self, from: Data("{}".utf8))
+        #expect(legacyDecoded.mp3AudioQuality == .bestVBR)
+
+        let customSettings = AppSettings(mp3AudioQuality: .kbps192)
+        let roundTripped = try JSONDecoder().decode(AppSettings.self, from: try JSONEncoder().encode(customSettings))
+        #expect(roundTripped.mp3AudioQuality == .kbps192)
+
+        let plan = ArchiveExecutionPlan(
+            url: "https://www.youtube.com/watch?v=audio",
+            preset: .audioMP3,
+            isPlaylist: false,
+            outputRoot: URL(fileURLWithPath: "/tmp/Music/YTK"),
+            settings: customSettings,
+            toolchain: toolchain
+        )
+        let args = YtDlpCommandBuilder.buildArchiveArguments(plan: plan)
+        let qualityIndex = args.firstIndex(of: "--audio-quality")
+        #expect(qualityIndex != nil)
+        #expect(args[qualityIndex! + 1] == "192K")
+        let outputIndex = args.firstIndex(of: "-o")
+        #expect(outputIndex != nil)
+        #expect(args[outputIndex! + 1] == "%(uploader,channel|Unknown)s/%(title)s [192k].%(ext)s")
     }
 
     @Test("Opt-in browser cookies generate expected yt-dlp arguments and default to none")
@@ -256,6 +313,25 @@ struct YtDlpEngineTests {
             exitCode: 1
         )
         #expect(diag.errorCode == "authentication_required")
+        #expect(YtDlpDiagnosticClassifier.authGuidanceKind(for: diag.message) == .browserCookieAccess)
+    }
+
+    @Test("YtDlpDiagnosticClassifier recognizes all auth variants and maps distinct recovery guidance")
+    func authDiagnosticClassificationAndGuidance() {
+        let cases: [(String, AuthFailureGuidanceKind)] = [
+            ("ERROR: [youtube] abc: Sign in to confirm you're not a bot.", .signInRequired),
+            ("ERROR: [youtube] abc: Login required to view this video.", .signInRequired),
+            ("ERROR: [youtube] abc: The provided YouTube account cookies are no longer valid.", .sessionExpired),
+            ("ERROR: [youtube] abc: Join this channel to get access to members-only content.", .privateOrMembersOnly),
+            ("ERROR: [youtube] abc: Private video. Sign in if you've been granted access.", .privateOrMembersOnly),
+            ("ERROR: Failed to decrypt with DPAPI / keychain (database is locked)", .browserCookieAccess),
+        ]
+
+        for (stderr, expectedKind) in cases {
+            let diag = YtDlpDiagnosticClassifier.classifyFailure(stderr: stderr, stdout: "", exitCode: 1)
+            #expect(diag.errorCode == "authentication_required", "Expected auth error for: \(stderr)")
+            #expect(YtDlpDiagnosticClassifier.authGuidanceKind(for: diag.message) == expectedKind)
+        }
     }
 
     @Test("NetscapeCookieFormatter filters domains, requires auth cookie, and saves with 0600 permissions")
@@ -365,13 +441,36 @@ struct YtDlpEngineTests {
         #expect(recorded[0].arguments.contains("firefox"))
     }
 
-    @Test("Playlist template includes playlist folder and zero-padded index")
+    @Test("Output templates include playlist folder, zero-padded index, and video/audio quality suffixes")
     func playlistTemplate() {
-        let template = YtDlpCommandBuilder.outputTemplate(
+        let audioVBRTemplate = YtDlpCommandBuilder.outputTemplate(
             root: URL(fileURLWithPath: "/tmp/Music/YTK"),
-            isPlaylist: true
+            isPlaylist: true,
+            preset: .audioMP3
         )
-        #expect(template == "/tmp/Music/YTK/%(uploader,channel|Unknown)s/%(playlist_title|Playlist)s/%(playlist_index)02d - %(title)s.%(ext)s")
+        #expect(audioVBRTemplate == "/tmp/Music/YTK/%(uploader,channel|Unknown)s/%(playlist_title|Playlist)s/%(playlist_index)02d - %(title)s [VBR].%(ext)s")
+
+        let audio192Template = YtDlpCommandBuilder.outputTemplate(
+            root: URL(fileURLWithPath: "/tmp/Music/YTK"),
+            isPlaylist: false,
+            preset: .audioMP3,
+            mp3AudioQuality: .kbps192
+        )
+        #expect(audio192Template == "/tmp/Music/YTK/%(uploader,channel|Unknown)s/%(title)s [192k].%(ext)s")
+
+        let video720Template = YtDlpCommandBuilder.outputTemplate(
+            root: URL(fileURLWithPath: "/tmp/Movies/YTK"),
+            isPlaylist: false,
+            preset: .video720p
+        )
+        let video1080Template = YtDlpCommandBuilder.outputTemplate(
+            root: URL(fileURLWithPath: "/tmp/Movies/YTK"),
+            isPlaylist: false,
+            preset: .video1080p
+        )
+        #expect(video720Template == "/tmp/Movies/YTK/%(uploader,channel|Unknown)s/%(title)s [720p].%(ext)s")
+        #expect(video1080Template == "/tmp/Movies/YTK/%(uploader,channel|Unknown)s/%(title)s [1080p].%(ext)s")
+        #expect(video720Template != video1080Template)
     }
 
     @Test("Progress parser extracts fraction, speed, ETA, channel, author, and playlist index")
@@ -725,5 +824,60 @@ struct CoordinatorAndProcessTests {
 
         #expect(outcome2.status == .cancelled)
         #expect(elapsed < 1.0, "Cancelled waiter took \(elapsed)s instead of returning immediately")
+    }
+
+    @Test("ArchiveCoordinator preserves authentication_required when a playlist partially fails on auth")
+    func partialPlaylistPreservesAuthErrorCode() async throws {
+        let root = try makeTempDir("partial-playlist-auth")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let appPaths = AppPaths(appSupportDirectory: root.appendingPathComponent("AppSupport"))
+        let bundleRes = root.appendingPathComponent("BundleRes")
+        try makeFakeExecutable(at: bundleRes.appendingPathComponent("bin/yt-dlp"))
+
+        let audioDir = root.appendingPathComponent("Music")
+        try FileManager.default.createDirectory(at: audioDir, withIntermediateDirectories: true)
+        let firstOutput = audioDir.appendingPathComponent("Track 1.mp3")
+        try Data("audio-bytes".utf8).write(to: firstOutput)
+
+        let fakeRunner = FakeProcessRunner { _, _ in
+            let stdout = """
+            YTK_ITEM_START\t{"webpage_url":"https://youtu.be/ok1","title":"Track 1","playlist_index":1,"n_entries":2}
+            YTK_ITEM_DONE\t{"webpage_url":"https://youtu.be/ok1","filepath":"\(firstOutput.path)","title":"Track 1","playlist_index":1,"n_entries":2}
+            YTK_ITEM_START\t{"webpage_url":"https://youtu.be/bot2","title":"Track 2","playlist_index":2,"n_entries":2}
+            """
+            let stderr = "ERROR: [youtube] bot2: Sign in to confirm you're not a bot."
+            return ProcessExecutionResult(exitCode: 1, stdout: stdout, stderr: stderr)
+        }
+        let resolver = BinaryResolver(
+            appPaths: appPaths,
+            bundleResourceURL: bundleRes,
+            vendorBinDirectory: root.appendingPathComponent("none"),
+            allowSystemFallback: false
+        )
+        let coordinator = ArchiveCoordinator(
+            appPaths: appPaths,
+            binaryResolver: resolver,
+            processRunner: fakeRunner
+        )
+        let settings = AppSettings(
+            videoOutputRoot: root.appendingPathComponent("Movies").path,
+            audioOutputRoot: audioDir.path
+        )
+        let item = QueueItem(
+            url: "https://www.youtube.com/playlist?list=PL123",
+            metadata: MediaMetadata(
+                title: "Mixed Playlist",
+                channel: "Test Channel",
+                playlistTitle: "Mixed Playlist",
+                playlistItemCount: 2,
+                webpageURL: "https://www.youtube.com/playlist?list=PL123"
+            ),
+            selection: VariantSelection(includeAudio: true, videoQuality: nil)
+        )
+
+        let outcome = await coordinator.archiveItem(item, settings: settings, replaceExisting: false) { _, _ in }
+        #expect(outcome.status == .partial)
+        #expect(outcome.errorCode == "authentication_required")
     }
 }

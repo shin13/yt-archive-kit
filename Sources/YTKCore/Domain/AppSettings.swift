@@ -154,6 +154,30 @@ public struct AuthSettings: Codable, Sendable, Equatable {
     }
 }
 
+public enum MP3AudioQuality: String, Codable, Sendable, CaseIterable, Identifiable {
+    case bestVBR = "0"
+    case kbps320 = "320K"
+    case kbps256 = "256K"
+    case kbps192 = "192K"
+    case kbps128 = "128K"
+
+    public var id: String { rawValue }
+
+    /// Exact value passed to `yt-dlp --audio-quality`.
+    public var ytDlpArgument: String { rawValue }
+
+    /// Short quality tag appended to saved MP3 filenames (e.g., "VBR", "320k", "192k").
+    public var filenameTag: String {
+        switch self {
+        case .bestVBR: return "VBR"
+        case .kbps320: return "320k"
+        case .kbps256: return "256k"
+        case .kbps192: return "192k"
+        case .kbps128: return "128k"
+        }
+    }
+}
+
 public struct SubtitleSettings: Codable, Sendable, Equatable {
     public var enabled: Bool
     public var languages: [String]
@@ -184,6 +208,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
     public var videoOutputRoot: String
     public var audioOutputRoot: String
     public var defaultSelection: VariantSelection
+    public var mp3AudioQuality: MP3AudioQuality
     public var maxConcurrentDownloads: Int
     public var subtitles: SubtitleSettings
     public var auth: AuthSettings
@@ -200,6 +225,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
         videoOutputRoot: String = AppPaths.defaultVideoRootPath,
         audioOutputRoot: String = AppPaths.defaultAudioRootPath,
         defaultSelection: VariantSelection = VariantSelection(includeAudio: false, videoQuality: .p1080),
+        mp3AudioQuality: MP3AudioQuality = .bestVBR,
         maxConcurrentDownloads: Int = 2,
         subtitles: SubtitleSettings = SubtitleSettings(),
         auth: AuthSettings = AuthSettings(),
@@ -215,6 +241,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
         self.videoOutputRoot = videoOutputRoot
         self.audioOutputRoot = audioOutputRoot
         self.defaultSelection = defaultSelection
+        self.mp3AudioQuality = mp3AudioQuality
         self.maxConcurrentDownloads = min(max(maxConcurrentDownloads, Self.minConcurrency), Self.maxConcurrency)
         self.subtitles = subtitles
         self.auth = auth
@@ -232,6 +259,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
         case videoOutputRoot
         case audioOutputRoot
         case defaultSelection
+        case mp3AudioQuality
         case maxConcurrentDownloads
         case subtitles
         case auth
@@ -252,6 +280,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
         self.audioOutputRoot = try container.decodeIfPresent(String.self, forKey: .audioOutputRoot) ?? AppPaths.defaultAudioRootPath
         self.defaultSelection = try container.decodeIfPresent(VariantSelection.self, forKey: .defaultSelection)
             ?? VariantSelection(includeAudio: false, videoQuality: .p1080)
+        self.mp3AudioQuality = try container.decodeIfPresent(MP3AudioQuality.self, forKey: .mp3AudioQuality) ?? .bestVBR
         let rawConcurrency = try container.decodeIfPresent(Int.self, forKey: .maxConcurrentDownloads) ?? 2
         self.maxConcurrentDownloads = min(max(rawConcurrency, Self.minConcurrency), Self.maxConcurrency)
         self.subtitles = try container.decodeIfPresent(SubtitleSettings.self, forKey: .subtitles) ?? SubtitleSettings()
@@ -282,6 +311,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
         try container.encode(videoOutputRoot, forKey: .videoOutputRoot)
         try container.encode(audioOutputRoot, forKey: .audioOutputRoot)
         try container.encode(defaultSelection, forKey: .defaultSelection)
+        try container.encode(mp3AudioQuality, forKey: .mp3AudioQuality)
         try container.encode(maxConcurrentDownloads, forKey: .maxConcurrentDownloads)
         try container.encode(subtitles, forKey: .subtitles)
         try container.encode(auth, forKey: .auth)

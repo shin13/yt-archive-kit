@@ -145,6 +145,11 @@ public struct L10n: Sendable {
     public var clearCompleted: String { t("清除已完成", "Clear Completed") }
     public var cancelAll: String { t("全部取消", "Cancel All") }
     public var archiveAll: String { t("開始歸檔", "Archive All") }
+    public func archiveAllButton(count: Int) -> String {
+        count > 0
+            ? t("開始歸檔（\(count)）", "Archive All (\(count))")
+            : archiveAll
+    }
 
     // Replace Alert
     public var alreadyArchivedTitle: String { t("項目已存在於歸檔中", "Already Archived") }
@@ -160,11 +165,17 @@ public struct L10n: Sendable {
     public func queueGroupTitle(_ kind: QueueGroupKind) -> String {
         switch kind {
         case .active: return t("下載中", "Downloading")
+        case .inspecting: return t("解析影片資訊中", "Fetching Video Info")
         case .attention: return t("需要注意", "Needs Attention")
-        case .queued: return t("等待中", "Queued")
+        case .queued: return t("待開始", "Ready to Start")
         case .completed: return t("已完成", "Completed")
         }
     }
+
+    public var queuedNextStepHint: String {
+        t("選好格式後按 ▶ 或右下角「開始歸檔」", "Choose format, then click ▶ or Archive All")
+    }
+    public var startAllQueuedButton: String { t("全部開始", "Start All") }
 
     public var retryAllIssuesButton: String { t("全部重試", "Retry All") }
     public var videoTitleLabel: String { t("影片", "Video") }
@@ -182,8 +193,8 @@ public struct L10n: Sendable {
 
     public func statusLabel(_ status: ArchiveStatus) -> String {
         switch status {
-        case .queued: return t("等待中", "Queued")
-        case .inspecting: return t("解析資訊中…", "Inspecting…")
+        case .queued: return t("待開始", "Ready")
+        case .inspecting: return t("解析影片資訊中…", "Fetching Info…")
         case .downloading: return t("下載中…", "Downloading…")
         case .succeeded: return t("已完成", "Completed")
         case .skipped: return t("已略過", "Skipped")
@@ -197,7 +208,43 @@ public struct L10n: Sendable {
 
     public var preparingProgress: String { t("準備中…", "Preparing…") }
     public var authPromptHint: String { t("YouTube 要求登入驗證。", "YouTube requested sign-in cookies.") }
+    public func authPromptHint(for kind: AuthFailureGuidanceKind, mode: CookieSourceMode) -> String {
+        switch kind {
+        case .browserCookieAccess:
+            return t(
+                "讀取瀏覽器 Cookies 失敗（可能缺少權限或瀏覽器鎖檔）。建議開啟驗證設定並改用「YouTube 登入」。",
+                "Could not read browser cookies (missing permission or locked database). Open Auth Settings and switch to YouTube Login."
+            )
+        case .sessionExpired:
+            return t(
+                "YouTube 登入工作階段已失效，請開啟驗證設定重新登入後再重試。",
+                "Your YouTube session expired. Open Auth Settings to sign in again, then retry."
+            )
+        case .privateOrMembersOnly:
+            return t(
+                "此影片為私人或頻道會員限定，需以具備觀看權限的帳號登入 YouTube。",
+                "This video is private or members-only. Sign in with an account that has access."
+            )
+        case .signInRequired:
+            if mode == .none {
+                return t(
+                    "YouTube 要求登入驗證。請開啟驗證設定並登入 YouTube，完成後回來重試。",
+                    "YouTube requested sign-in verification. Open Auth Settings, sign in to YouTube, then retry."
+                )
+            }
+            return t(
+                "YouTube 仍要求驗證，請開啟驗證設定重新登入或測試 Cookies。",
+                "YouTube still requires verification. Open Auth Settings to sign in again or test cookies."
+            )
+        }
+    }
     public var authSettingsButton: String { t("開啟驗證設定…", "Auth Settings…") }
+    public func retryAuthFailedButton(count: Int) -> String {
+        t("重試受影響的項目（\(count)）", "Retry Affected Items (\(count))")
+    }
+    public var authSuccessNextStepHint: String {
+        t("設定已生效，可關閉此視窗回到佇列重試。", "Ready — close Settings or click retry to resume affected items.")
+    }
     public var cancelTooltip: String { t("取消", "Cancel") }
     public var downloadNowTooltip: String { t("立即下載", "Download now") }
     public var retryTooltip: String { t("重試", "Retry") }
@@ -266,9 +313,19 @@ public struct L10n: Sendable {
 
     public var sectionDefaultFormat: String { t("新項目的預設格式", "Default Format for New Queue Items") }
     public var presetsLabel: String { t("預設勾選", "Presets") }
+    public var mp3AudioQualityLabel: String { t("預設 MP3 音質", "Default MP3 Quality") }
+    public func mp3AudioQualityDisplay(_ quality: MP3AudioQuality) -> String {
+        switch quality {
+        case .bestVBR: return t("最佳 VBR（預設，約 245 kbps）", "Best VBR (Default, ~245 kbps)")
+        case .kbps320: return t("320 kbps（高音質 CBR）", "320 kbps (High CBR)")
+        case .kbps256: return t("256 kbps", "256 kbps")
+        case .kbps192: return t("192 kbps（均衡）", "192 kbps (Balanced)")
+        case .kbps128: return t("128 kbps（較小檔案）", "128 kbps (Smaller file)")
+        }
+    }
     public var defaultFormatNote: String {
-        t("影片優先輸出 QuickTime 相容 MP4；音訊輸出最高品質 MP3 並嵌入封面。",
-          "Videos prefer QuickTime-compatible MP4; audio extracts to highest-quality MP3 with cover art.")
+        t("影片優先輸出 QuickTime 相容 MP4；音訊依上方音質設定輸出 MP3 並嵌入封面。",
+          "Videos prefer QuickTime-compatible MP4; audio extracts to MP3 at the selected quality with cover art.")
     }
 
     public var sectionSubtitles: String { t("影片字幕", "Subtitles (Video)") }
@@ -368,7 +425,8 @@ public struct L10n: Sendable {
         t("請完成 Google 登入（建議使用副帳號），完成後點右側「儲存工作階段」。",
           "Sign in with Google (a secondary account is recommended), then click Save Session.")
     }
-    public var sessionReadyBadge: String { t("已偵測到登入狀態", "Session ready") }
+    public var sessionReadyBadge: String { t("已偵測到登入狀態，請按「儲存工作階段」", "Session ready — click Save Session") }
+    public var signInWaitingBadge: String { t("請先在下方完成 Google / YouTube 登入…", "Sign in to Google / YouTube below first…") }
     public var saveSessionButton: String { t("儲存工作階段", "Save Session") }
 
     // Quit Alert

@@ -38,18 +38,33 @@ public struct YouTubeSignInSheet: View {
                     }
                     .keyboardShortcut(.cancelAction)
 
-                    Button {
-                        saveSession()
-                    } label: {
-                        if isSaving {
-                            ProgressView()
-                                .controlSize(.small)
-                        } else {
-                            Text(l10n.saveSessionButton)
+                    if controller.sessionDetected {
+                        Button {
+                            saveSession()
+                        } label: {
+                            if isSaving {
+                                ProgressView()
+                                    .controlSize(.small)
+                            } else {
+                                Text(l10n.saveSessionButton)
+                            }
                         }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(isSaving)
+                    } else {
+                        Button {
+                            saveSession()
+                        } label: {
+                            if isSaving {
+                                ProgressView()
+                                    .controlSize(.small)
+                            } else {
+                                Text(l10n.saveSessionButton)
+                            }
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(isSaving)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(isSaving)
                 }
 
                 HStack(spacing: 8) {
@@ -82,6 +97,10 @@ public struct YouTubeSignInSheet: View {
                         Label(l10n.sessionReadyBadge, systemImage: "checkmark.circle.fill")
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(YTKTheme.statusTint(for: .succeeded, scheme: colorScheme))
+                    } else {
+                        Label(l10n.signInWaitingBadge, systemImage: "person.crop.circle")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
                     }
                 }
             }

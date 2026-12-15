@@ -666,9 +666,10 @@ public actor ArchiveCoordinator {
                 stdout: execResult.stdout,
                 exitCode: execResult.exitCode
             )
-            let code = (isPlaylist || !events.missingCompletions.isEmpty)
-                ? "partial_playlist_failure"
-                : diag.errorCode
+            // Preserve authentication_required on partial playlists so users still get the Auth Settings CTA.
+            let code = diag.errorCode == "authentication_required"
+                ? "authentication_required"
+                : ((isPlaylist || !events.missingCompletions.isEmpty) ? "partial_playlist_failure" : diag.errorCode)
             return ArchiveVariantResult(
                 preset: preset,
                 status: .partial,

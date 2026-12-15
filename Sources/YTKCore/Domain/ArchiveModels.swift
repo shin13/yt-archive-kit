@@ -101,8 +101,8 @@ public enum ArchiveStatus: String, Codable, Sendable, CaseIterable {
 
     public var displayLabel: String {
         switch self {
-        case .queued: return "Queued"
-        case .inspecting: return "Inspecting…"
+        case .queued: return "Ready"
+        case .inspecting: return "Fetching Info…"
         case .downloading: return "Downloading…"
         case .succeeded: return "Completed"
         case .skipped: return "Skipped"
@@ -115,60 +115,85 @@ public enum ArchiveStatus: String, Codable, Sendable, CaseIterable {
     }
 }
 
-/// Per-item format selection enforcing at least one selected output (Audio MP3 and/or Video 720p|1080p).
+/// Per-item format selection enforcing at least one selected output (Audio MP3 and/or one or more Video qualities).
 public struct VariantSelection: Codable, Sendable, Equatable, Hashable {
     public var includeAudio: Bool
-    public var videoQuality: VideoQuality?
+    public var videoQualities: Set<VideoQuality>
 
-    public init(includeAudio: Bool = false, videoQuality: VideoQuality? = .p1080) {
-        if !includeAudio && videoQuality == nil {
+    private enum CodingKeys: String, CodingKey {
+        case includeAudio
+        case videoQualities
+        // Legacy single-quality key preserved for decoding persisted v1.0.0 settings/queue files.
+        case videoQuality
+    }
+
+    public init(includeAudio: Bool = false, videoQualities: Set<VideoQuality> = [.p1080]) {
+        if !includeAudio && videoQualities.isEmpty {
             self.includeAudio = false
-            self.videoQuality = .p1080
+            self.videoQualities = [.p1080]
         } else {
             self.includeAudio = includeAudio
-            self.videoQuality = videoQuality
+            self.videoQualities = videoQualities
         }
+    }
+
+    public init(includeAudio: Bool = false, videoQuality: VideoQuality?) {
+        self.init(includeAudio: includeAudio, videoQualities: videoQuality.map { [$0] } ?? [])
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let decodedAudio = try container.decodeIfPresent(Bool.self, forKey: .includeAudio) ?? false
-        let decodedVideo = try container.decodeIfPresent(VideoQuality.self, forKey: .videoQuality)
-        self.init(includeAudio: decodedAudio, videoQuality: decodedVideo)
+        if let decodedVideos = try container.decodeIfPresent([VideoQuality].self, forKey: .videoQualities) {
+            self.init(includeAudio: decodedAudio, videoQualities: Set(decodedVideos))
+        } else {
+            let legacyVideo = try container.decodeIfPresent(VideoQuality.self, forKey: .videoQuality)
+            self.init(includeAudio: decodedAudio, videoQualities: legacyVideo.map { [$0] } ?? [])
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(includeAudio, forKey: .includeAudio)
+        let orderedVideos = VideoQuality.allCases.filter { videoQualities.contains($0) }
+        try container.encode(orderedVideos, forKey: .videoQualities)
     }
 
     public var selectedPresets: [ArchivePreset] {
-        var presets: [ArchivePreset] = []
-        if let videoQuality {
-            presets.append(videoQuality.preset)
-        }
+        var presets = VideoQuality.allCases
+            .filter { videoQualities.contains($0) }
+            .map(\.preset)
         if includeAudio {
             presets.append(.audioMP3)
         }
         return presets
     }
 
+    public func contains(_ quality: VideoQuality) -> Bool {
+        videoQualities.contains(quality)
+    }
+
     public mutating func toggleAudio() {
-        if includeAudio && videoQuality == nil {
+        if includeAudio && videoQualities.isEmpty {
             return
         }
         includeAudio.toggle()
     }
 
-    public mutating func setVideoQuality(_ quality: VideoQuality?) {
-        if quality == nil && !includeAudio {
+    public mutating func setVideoQualities(_ qualities: Set<VideoQuality>) {
+        if qualities.isEmpty && !includeAudio {
             return
         }
-        videoQuality = quality
+        videoQualities = qualities
     }
 
     public mutating func toggleVideoQuality(_ quality: VideoQuality) {
-        if videoQuality == quality {
-            if includeAudio {
-                videoQuality = nil
+        if videoQualities.contains(quality) {
+            if videoQualities.count > 1 || includeAudio {
+                videoQualities.remove(quality)
             }
         } else {
-            videoQuality = quality
+            videoQualities.insert(quality)
         }
     }
 }
@@ -512,12 +537,13 @@ public enum ParentStatusAggregator {
     }
 }
 
-/// UX-prioritized queue grouping: Active → Needs Attention → Queued → Completed.
+/// UX-prioritized queue grouping: Downloading → Fetching Info → Needs Attention → Ready → Completed.
 public enum QueueGroupKind: Int, CaseIterable, Identifiable, Sendable, Comparable {
     case active = 0
-    case attention = 1
-    case queued = 2
-    case completed = 3
+    case inspecting = 1
+    case attention = 2
+    case queued = 3
+    case completed = 4
 
     public var id: Int { rawValue }
 
@@ -527,8 +553,10 @@ public enum QueueGroupKind: Int, CaseIterable, Identifiable, Sendable, Comparabl
 
     public static func kind(for status: ArchiveStatus) -> QueueGroupKind {
         switch status {
-        case .downloading, .inspecting:
+        case .downloading:
             return .active
+        case .inspecting:
+            return .inspecting
         case .failed, .inspectionFailed, .partial, .timedOut, .cancelled:
             return .attention
         case .queued:

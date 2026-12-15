@@ -152,7 +152,7 @@ public struct SettingsView: View {
                     Text(l10n.presetsLabel)
                     Spacer()
                     Toggle("720p", isOn: Binding(
-                        get: { state.settings.defaultSelection.videoQuality == .p720 },
+                        get: { state.settings.defaultSelection.contains(.p720) },
                         set: { _ in
                             state.settings.defaultSelection.toggleVideoQuality(.p720)
                             state.persistSettings()
@@ -162,7 +162,7 @@ public struct SettingsView: View {
                     .controlSize(.small)
 
                     Toggle("1080p", isOn: Binding(
-                        get: { state.settings.defaultSelection.videoQuality == .p1080 },
+                        get: { state.settings.defaultSelection.contains(.p1080) },
                         set: { _ in
                             state.settings.defaultSelection.toggleVideoQuality(.p1080)
                             state.persistSettings()
@@ -181,6 +181,16 @@ public struct SettingsView: View {
                     .toggleStyle(.button)
                     .controlSize(.small)
                 }
+
+                Picker(l10n.mp3AudioQualityLabel, selection: $state.settings.mp3AudioQuality) {
+                    ForEach(MP3AudioQuality.allCases) { quality in
+                        Text(l10n.mp3AudioQualityDisplay(quality)).tag(quality)
+                    }
+                }
+                .onChange(of: state.settings.mp3AudioQuality) {
+                    state.persistSettings()
+                }
+
                 Text(l10n.defaultFormatNote)
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
@@ -258,9 +268,18 @@ public struct SettingsView: View {
 
                 switch state.settings.auth.mode {
                 case .none:
-                    Text(l10n.authNoneHint)
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
+                    HStack(alignment: .center, spacing: 10) {
+                        Text(l10n.authNoneHint)
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 8)
+                        Button(l10n.signInButton) {
+                            showingSignInSheet = true
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                    }
 
                 case .appSession:
                     HStack(spacing: 10) {
@@ -370,14 +389,31 @@ public struct SettingsView: View {
                 if let result = state.authTestResult {
                     let resultTint = YTKTheme.statusTint(for: result.ok ? .succeeded : .failed, scheme: colorScheme)
                     let displayText = l10n.localizedAuthResult(result)
-                    HStack(alignment: .top, spacing: 8) {
-                        Image(systemName: result.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                            .font(.system(size: 14))
-                            .foregroundStyle(resultTint)
-                        Text(displayText)
-                            .font(.system(size: 12.5))
-                            .foregroundStyle(resultTint)
-                            .textSelection(.enabled)
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: result.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                                .font(.system(size: 14))
+                                .foregroundStyle(resultTint)
+                            Text(displayText)
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(resultTint)
+                                .textSelection(.enabled)
+                        }
+
+                        if result.ok && state.authFailedQueueCount > 0 {
+                            HStack(spacing: 10) {
+                                Text(l10n.authSuccessNextStepHint)
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(.secondary)
+                                Spacer(minLength: 8)
+                                Button(l10n.retryAuthFailedButton(count: state.authFailedQueueCount)) {
+                                    state.retryAuthFailedItems()
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .controlSize(.small)
+                                .disabled(state.toolchain.ytDlp == nil)
+                            }
+                        }
                     }
                 }
             }

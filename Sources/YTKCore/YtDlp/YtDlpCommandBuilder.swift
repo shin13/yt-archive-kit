@@ -89,7 +89,7 @@ public enum YtDlpCommandBuilder {
                 "-f", "bestaudio/best",
                 "--extract-audio",
                 "--audio-format", "mp3",
-                "--audio-quality", "0",
+                "--audio-quality", plan.settings.mp3AudioQuality.ytDlpArgument,
                 "--embed-thumbnail",
                 "--add-metadata",
             ])
@@ -98,7 +98,11 @@ public enum YtDlpCommandBuilder {
         // Pass base directory via -P so literal '%' characters in user folder names are never interpreted as template specs.
         args.append(contentsOf: [
             "-P", plan.outputRoot.path,
-            "-o", relativeOutputTemplate(isPlaylist: plan.isPlaylist),
+            "-o", relativeOutputTemplate(
+                isPlaylist: plan.isPlaylist,
+                preset: plan.preset,
+                mp3AudioQuality: plan.settings.mp3AudioQuality
+            ),
             "--trim-filenames", "200",
         ])
 
@@ -147,15 +151,33 @@ public enum YtDlpCommandBuilder {
         return args
     }
 
-    public static func relativeOutputTemplate(isPlaylist: Bool) -> String {
+    public static func relativeOutputTemplate(
+        isPlaylist: Bool,
+        preset: ArchivePreset? = nil,
+        mp3AudioQuality: MP3AudioQuality = .bestVBR
+    ) -> String {
+        // Include quality suffix so different video resolutions and MP3 bitrates are clearly labeled and never collide.
+        let qualitySuffix: String = {
+            switch preset {
+            case .video720p: return " [720p]"
+            case .video1080p: return " [1080p]"
+            case .audioMP3: return " [\(mp3AudioQuality.filenameTag)]"
+            case .none: return ""
+            }
+        }()
         if isPlaylist {
-            return "%(uploader,channel|Unknown)s/%(playlist_title|Playlist)s/%(playlist_index)02d - %(title)s.%(ext)s"
+            return "%(uploader,channel|Unknown)s/%(playlist_title|Playlist)s/%(playlist_index)02d - %(title)s\(qualitySuffix).%(ext)s"
         }
-        return "%(uploader,channel|Unknown)s/%(title)s.%(ext)s"
+        return "%(uploader,channel|Unknown)s/%(title)s\(qualitySuffix).%(ext)s"
     }
 
-    public static func outputTemplate(root: URL, isPlaylist: Bool) -> String {
-        "\(root.path)/\(relativeOutputTemplate(isPlaylist: isPlaylist))"
+    public static func outputTemplate(
+        root: URL,
+        isPlaylist: Bool,
+        preset: ArchivePreset? = nil,
+        mp3AudioQuality: MP3AudioQuality = .bestVBR
+    ) -> String {
+        "\(root.path)/\(relativeOutputTemplate(isPlaylist: isPlaylist, preset: preset, mp3AudioQuality: mp3AudioQuality))"
     }
 
     private static func videoArguments(maxHeight: Int, subtitles: SubtitleSettings) -> [String] {

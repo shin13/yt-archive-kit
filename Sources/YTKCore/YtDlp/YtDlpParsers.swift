@@ -251,10 +251,46 @@ public enum YtDlpItemEventParser {
     }
 }
 
+public enum AuthFailureGuidanceKind: String, Sendable, Equatable {
+    case signInRequired
+    case sessionExpired
+    case browserCookieAccess
+    case privateOrMembersOnly
+}
+
 public enum YtDlpDiagnosticClassifier {
     public static func isArchiveSkipped(stdout: String, stderr: String) -> Bool {
         let combined = "\(stdout)\n\(stderr)".lowercased()
         return combined.contains("has already been recorded in the archive")
+    }
+
+    /// Distinguish the root cause of an authentication/cookie error so the UI can show actionable recovery steps.
+    public static func authGuidanceKind(for message: String) -> AuthFailureGuidanceKind {
+        let lower = message.lowercased()
+        if lower.contains("cookies database")
+            || lower.contains("failed to decrypt")
+            || lower.contains("cannot decrypt")
+            || lower.contains("database is locked")
+            || lower.contains("could not copy")
+            || (lower.contains("cookie") && (lower.contains("could not find") || lower.contains("permission denied") || lower.contains("operation not permitted")))
+        {
+            return .browserCookieAccess
+        }
+        if lower.contains("cookies are no longer valid")
+            || lower.contains("cookies have expired")
+            || lower.contains("cookie is invalid")
+        {
+            return .sessionExpired
+        }
+        if lower.contains("private video")
+            || lower.contains("members-only")
+            || lower.contains("members only")
+            || lower.contains("join this channel")
+            || lower.contains("channel's members")
+        {
+            return .privateOrMembersOnly
+        }
+        return .signInRequired
     }
 
     public static func classifyFailure(stderr: String, stdout: String, exitCode: Int32) -> YtDlpDiagnostic {
@@ -272,10 +308,23 @@ public enum YtDlpDiagnosticClassifier {
 
         let lower = combined.lowercased()
         if lower.contains("sign in to confirm")
+            || lower.contains("confirm you're not a bot")
+            || lower.contains("confirm you\u{2019}re not a bot")
+            || lower.contains("login required")
+            || lower.contains("authentication required")
             || lower.contains("cookies are no longer valid")
+            || lower.contains("cookies have expired")
+            || lower.contains("cookie is invalid")
             || lower.contains("private video")
+            || lower.contains("members-only")
+            || lower.contains("members only")
+            || lower.contains("join this channel")
+            || lower.contains("channel's members")
             || lower.contains("cookies database")
             || lower.contains("failed to decrypt")
+            || lower.contains("cannot decrypt")
+            || lower.contains("database is locked")
+            || lower.contains("could not copy")
             || (lower.contains("cookie") && (lower.contains("could not find") || lower.contains("permission denied") || lower.contains("operation not permitted")))
         {
             return YtDlpDiagnostic(errorCode: "authentication_required", message: message)

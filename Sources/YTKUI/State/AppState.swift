@@ -160,6 +160,12 @@ public final class AppState {
         queue.filter { $0.status == .queued || ($0.status.canRetry && $0.status != .skipped) }.count
     }
 
+    public var authFailedQueueCount: Int {
+        queue.filter {
+            QueueGroupKind.kind(for: $0.status) == .attention && $0.errorCode == "authentication_required"
+        }.count
+    }
+
     public var hasCompletedItems: Bool {
         queue.contains { $0.status == .succeeded || $0.status == .skipped }
     }
@@ -383,12 +389,29 @@ public final class AppState {
         }
     }
 
+    public func startAllQueuedItems() {
+        let queuedItems = queue.filter { $0.status == .queued }
+        guard !queuedItems.isEmpty else { return }
+        requestArchive(items: queuedItems)
+    }
+
     public func retryAllAttentionItems() {
         let attentionItems = queue.filter { QueueGroupKind.kind(for: $0.status) == .attention }
-        guard !attentionItems.isEmpty else { return }
+        retryItems(attentionItems)
+    }
+
+    public func retryAuthFailedItems() {
+        let authItems = queue.filter {
+            QueueGroupKind.kind(for: $0.status) == .attention && $0.errorCode == "authentication_required"
+        }
+        retryItems(authItems)
+    }
+
+    private func retryItems(_ items: [QueueItem]) {
+        guard !items.isEmpty else { return }
 
         var archiveTargets: [QueueItem] = []
-        for item in attentionItems {
+        for item in items {
             if item.status == .inspectionFailed {
                 retryInspect(itemID: item.id)
             } else {
