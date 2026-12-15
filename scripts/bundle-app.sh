@@ -46,6 +46,19 @@ for tool in yt-dlp qjs ffmpeg ffprobe; do
   fi
 done
 
+for notice in \
+  "${ROOT_DIR}/LICENSE" \
+  "${ROOT_DIR}/ACKNOWLEDGMENTS.md" \
+  "${ROOT_DIR}/LICENSES/GPL-3.0-only.txt" \
+  "${ROOT_DIR}/LICENSES/QuickJS-NG-MIT.txt" \
+  "${ROOT_DIR}/LICENSES/yt-dlp-Unlicense.txt"
+do
+  if [[ ! -f "${notice}" ]]; then
+    echo "ERROR: Missing required license/notice file ${notice}." >&2
+    exit 1
+  fi
+done
+
 echo "==> Building ${APP_NAME} (${CONFIG})..."
 cd "${ROOT_DIR}"
 swift build -c "${CONFIG}" --product "${APP_NAME}"
@@ -60,12 +73,51 @@ echo "==> Assembling ${APP_BUNDLE}..."
 rm -rf "${APP_BUNDLE}"
 mkdir -p "${APP_BUNDLE}/Contents/MacOS"
 mkdir -p "${APP_BUNDLE}/Contents/Resources/bin"
+mkdir -p "${APP_BUNDLE}/Contents/Resources/Licenses"
 
 install -m 755 "${BIN_PATH}" "${APP_BUNDLE}/Contents/MacOS/${APP_NAME}"
 install -m 755 "${VENDOR_BIN_DIR}/yt-dlp" "${APP_BUNDLE}/Contents/Resources/bin/yt-dlp"
 install -m 755 "${VENDOR_BIN_DIR}/qjs" "${APP_BUNDLE}/Contents/Resources/bin/qjs"
 install -m 755 "${VENDOR_BIN_DIR}/ffmpeg" "${APP_BUNDLE}/Contents/Resources/bin/ffmpeg"
 install -m 755 "${VENDOR_BIN_DIR}/ffprobe" "${APP_BUNDLE}/Contents/Resources/bin/ffprobe"
+
+echo "==> Bundling licenses and third-party provenance..."
+LICENSES_OUT="${APP_BUNDLE}/Contents/Resources/Licenses"
+install -m 644 "${ROOT_DIR}/LICENSE" "${LICENSES_OUT}/LICENSE"
+install -m 644 "${ROOT_DIR}/ACKNOWLEDGMENTS.md" "${LICENSES_OUT}/ACKNOWLEDGMENTS.md"
+install -m 644 "${ROOT_DIR}/LICENSES/GPL-3.0-only.txt" "${LICENSES_OUT}/GPL-3.0-only.txt"
+install -m 644 "${ROOT_DIR}/LICENSES/QuickJS-NG-MIT.txt" "${LICENSES_OUT}/QuickJS-NG-MIT.txt"
+install -m 644 "${ROOT_DIR}/LICENSES/yt-dlp-Unlicense.txt" "${LICENSES_OUT}/yt-dlp-Unlicense.txt"
+
+YTDLP_VER="$(env -i PATH=/usr/bin:/bin "${VENDOR_BIN_DIR}/yt-dlp" --version 2>/dev/null | head -n 1 || echo unknown)"
+QJS_VER="$(env -i PATH=/usr/bin:/bin "${VENDOR_BIN_DIR}/qjs" --version 2>/dev/null | head -n 1 || echo unknown)"
+FFMPEG_VER="$(env -i PATH=/usr/bin:/bin "${VENDOR_BIN_DIR}/ffmpeg" -version 2>/dev/null | head -n 3 || echo unknown)"
+FFPROBE_VER="$(env -i PATH=/usr/bin:/bin "${VENDOR_BIN_DIR}/ffprobe" -version 2>/dev/null | head -n 3 || echo unknown)"
+BUILD_UTC="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+
+cat > "${LICENSES_OUT}/BUNDLED-VERSIONS.txt" <<PROVENANCE
+YTK ${APP_VERSION} (build ${APP_BUILD})
+Bundled on: ${BUILD_UTC}
+
+Corresponding Source & Upstream Repositories
+- YTK (MIT): https://github.com/shin13/yt-archive-kit
+- yt-dlp (The Unlicense): https://github.com/yt-dlp/yt-dlp
+- QuickJS-NG (MIT): https://github.com/quickjs-ng/quickjs
+- FFmpeg / FFprobe (GPLv3):
+  - Prebuilt macOS arm64 binaries & build scripts: https://ffmpeg.martin-riedl.de/
+  - Upstream FFmpeg source code: https://ffmpeg.org/download.html
+
+Bundled Binary Versions
+- yt-dlp: ${YTDLP_VER}
+- qjs (QuickJS-NG): ${QJS_VER}
+
+--- ffmpeg -version ---
+${FFMPEG_VER}
+
+--- ffprobe -version ---
+${FFPROBE_VER}
+PROVENANCE
+chmod 644 "${LICENSES_OUT}/BUNDLED-VERSIONS.txt"
 
 echo "==> Generating AppIcon.icns..."
 swift "${ROOT_DIR}/scripts/generate-icon.swift" "${APP_BUNDLE}/Contents/Resources/AppIcon.icns"

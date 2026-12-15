@@ -29,6 +29,21 @@ swift test
 echo "==> Building and bundling YTK.app (${VERSION_TAG})..."
 YTK_VERSION="${VERSION_TAG}" ./scripts/bundle-app.sh --release
 
+echo "==> Verifying bundled license notices..."
+for required_license in \
+  LICENSE \
+  ACKNOWLEDGMENTS.md \
+  GPL-3.0-only.txt \
+  QuickJS-NG-MIT.txt \
+  yt-dlp-Unlicense.txt \
+  BUNDLED-VERSIONS.txt
+do
+  if [[ ! -s "${DIST_DIR}/YTK.app/Contents/Resources/Licenses/${required_license}" ]]; then
+    echo "ERROR: Missing or empty bundled license artifact: ${required_license}" >&2
+    exit 1
+  fi
+done
+
 echo "==> Packaging ${ARCHIVE_NAME} with ditto..."
 rm -f "${ARCHIVE_PATH}" "${CHECKSUM_PATH}"
 ditto -c -k --sequesterRsrc --keepParent "${DIST_DIR}/YTK.app" "${ARCHIVE_PATH}"
