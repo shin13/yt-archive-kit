@@ -1,67 +1,55 @@
 # YTK
 
-Self-contained native macOS desktop app for archiving YouTube videos, Shorts, playlists, and MP3 audio using bundled `yt-dlp`, `QuickJS-NG`, and `ffmpeg`.
+**English** | [繁體中文](README.zh-TW.md)
 
-## Download (macOS 14+, Apple Silicon)
+Native macOS app for archiving YouTube videos, Shorts, playlists, and MP3 audio — zero setup required.
 
-Download the latest `YTK-vX.Y.Z-macos-arm64.zip` from [GitHub Releases](https://github.com/shin13/yt-archive-kit/releases), extract `YTK.app`, and move it to `/Applications`.
+<p align="center">
+  <img src="docs/images/queue-en.png" alt="YTK main queue window" width="840">
+</p>
 
-Because releases are ad-hoc signed (not notarized with a paid Apple Developer ID), run once in Terminal before first launch:
+## Install (macOS 14+, Apple Silicon)
+
+1. Download `YTK-vX.Y.Z-macos-arm64.zip` from [GitHub Releases](https://github.com/shin13/yt-archive-kit/releases).
+2. Unzip and move `YTK.app` to `/Applications`.
+3. Clear the quarantine flag once before first launch (releases are ad-hoc signed):
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/YTK.app
 ```
 
-*(Alternatively, open once → System Settings → Privacy & Security → Open Anyway.)*
+*Or open once, then allow in **System Settings → Privacy & Security → Open Anyway**.*
 
-## Features
+## Highlights
 
-- **Zero runtime dependencies**: Bundles official standalone `yt-dlp_macos`, lightweight QuickJS-NG (`qjs`, 1.3 MB for YouTube EJS JS challenges), and static arm64 `ffmpeg`/`ffprobe` directly inside `YTK.app`.
-- **Built-in YouTube Sign-In (opt-in)**: Isolated ephemeral WebView (`Settings → Auth → YouTube Login`) with zero Full Disk Access or Chrome Keychain prompts; also supports `Browser` and `Cookies File` fallbacks plus a **Test Auth / Cookies** button.
-- **Account Protection Pacing**: Optional toggle (`Settings → General`) capping concurrency to 1, serializing batch inspects, and adding randomized `5–15s` download/subtitle delays to reduce bot-check risk.
-- **Per-item multi-format toggles & YouTube Shorts**: Select any combination of `720p`, `1080p`, and `MP3` per row (or configure defaults + MP3 bitrate `Best VBR` / `320k` / `256k` / `192k` / `128k` under `Settings → Formats`); uses `yt-dlp` shortest-dimension sorting (`-S res:`) so vertical 9:16 Shorts download at full 720p/1080p.
-- **QuickTime-friendly outputs with quality suffixes**: Videos prefer H.264/AAC `.mp4` (`Title [1080p].mp4`, `Title [720p].mp4`) with embedded `zh-TW`/`en.*` subtitles, thumbnail, and metadata; audio saves `.mp3` (`Title [VBR].mp3`, `Title [192k].mp3`, etc.) with embedded cover art so resolutions and bitrates never collide.
-- **UX-grouped Queue & actionable auth recovery**: Groups items in priority order (`Downloading` → `Fetching Video Info` → `Needs Attention` → `Ready to Start` → `Completed`) with group-level `Start All`, live video/channel/author progress, and root-cause authentication recovery prompts with one-click retry after sign-in.
-- **In-app `yt-dlp` self-update**: Check and install official GitHub Releases with SHA-256 verification into `~/Library/Application Support/YTK/bin/yt-dlp` (`Settings → Updates`), with opt-in launch check and one-click rollback to bundled version.
-- **Bilingual UI & native themes**: Instant Traditional Chinese (繁體中文) / English switching, Light / Dark / System theme sync, searchable History with Reveal in Finder, and POSIX process-group cleanup on cancel/quit.
+- **Self-contained**: Bundles `yt-dlp`, `QuickJS-NG`, and `ffmpeg`/`ffprobe` inside `YTK.app` — no Homebrew or Python needed.
+- **Multi-format per item**: Toggle any mix of `720p`, `1080p`, and `MP3` per link, including vertical 9:16 Shorts.
+- **Clean, QuickTime-ready files**: H.264/AAC `.mp4` with embedded subtitles and `.mp3` (`VBR` / `320k`–`128k`) with cover art and `[1080p]` / `[VBR]` filename tags.
+- **Opt-in YouTube Login**: Isolated in-app sign-in (`Settings → Auth`) with no Keychain or Full Disk Access prompts, plus optional gentle pacing.
+- **In-app `yt-dlp` updates**: One-click SHA-256 verified updates and rollback (`Settings → Updates`).
+- **Native macOS UX**: English / 繁體中文 UI, Light / Dark / System themes, searchable History, and clean subprocess cleanup.
 
-## Build from Source (macOS 14+, Apple Silicon)
+<p align="center">
+  <img src="docs/images/settings-en.png" alt="YTK format and subtitle settings" width="520">
+</p>
 
-1. Download and verify standalone binaries (once, or whenever refreshing bundled tools):
+## Default Locations
 
-```bash
-./scripts/fetch-binaries.sh
-```
+| Type | Path |
+| --- | --- |
+| Videos | `~/Movies/YTK/<Channel>/<Title> [1080p].mp4` |
+| Audio | `~/Music/YTK/<Channel>/<Title> [VBR].mp3` |
+| App data | `~/Library/Application Support/YTK/` |
 
-2. Run unit tests (network-free):
-
-```bash
-swift test
-```
-
-3. Build, ad-hoc sign, and install `YTK.app` to `/Applications`:
+## Build from Source
 
 ```bash
+./scripts/fetch-binaries.sh          # Download bundled yt-dlp, qjs, ffmpeg
+swift test                           # Run network-free unit tests
 ./scripts/bundle-app.sh --install --run
 ```
 
-4. Package a versioned GitHub Release archive + `SHA256SUMS.txt`:
+## Scope & License
 
-```bash
-./scripts/package-release.sh v1.1.0
-```
-
-## File Locations
-
-- Video output (default): `~/Movies/YTK/<Channel>/<Title> [1080p].mp4` (or `[720p]`)
-- Audio output (default): `~/Music/YTK/<Channel>/<Title> [VBR].mp3` (or `[320k]`/`[256k]`/`[192k]`/`[128k]`)
-- Playlists: `<OutputRoot>/<Channel>/<Playlist>/<Index> - <Title> [<Quality>].<ext>`
-- App state & history: `~/Library/Application Support/YTK/` (`history.jsonl`, `queue.json`, `settings.json`, `session-cookies.txt`, `bin/yt-dlp`)
-
-## Safety & Scope
-
-Only archive content you own, public-domain content, or content you are authorized to download. YTK does not bypass DRM; cookie authentication defaults to `None` and is strictly opt-in under `Settings → Auth`.
-
-## License
-
-MIT. See [LICENSE](LICENSE) and [ACKNOWLEDGMENTS.md](ACKNOWLEDGMENTS.md).
+Archive only content you own or are authorized to download. YTK does not bypass DRM.  
+MIT — see [LICENSE](LICENSE) and [ACKNOWLEDGMENTS.md](ACKNOWLEDGMENTS.md).
