@@ -19,9 +19,9 @@ xattr -dr com.apple.quarantine /Applications/YTK.app
 - **Zero runtime dependencies**: Bundles official standalone `yt-dlp_macos`, lightweight QuickJS-NG (`qjs`, 1.3 MB for YouTube EJS JS challenges), and static arm64 `ffmpeg`/`ffprobe` directly inside `YTK.app`.
 - **Built-in YouTube Sign-In (opt-in)**: Isolated ephemeral WebView (`Settings → Auth → YouTube Login`) with zero Full Disk Access or Chrome Keychain prompts; also supports `Browser` and `Cookies File` fallbacks plus a **Test Auth / Cookies** button.
 - **Account Protection Pacing**: Optional toggle (`Settings → General`) capping concurrency to 1, serializing batch inspects, and adding randomized `5–15s` download/subtitle delays to reduce bot-check risk.
-- **Per-item format toggles & YouTube Shorts**: Pick `720p`, `1080p`, `MP3`, or Video + MP3 together per row; uses `yt-dlp` shortest-dimension sorting (`-S res:`) so vertical 9:16 Shorts download at full 720p/1080p.
-- **QuickTime-friendly outputs**: Videos prefer H.264/AAC `.mp4` with embedded `zh-TW`/`en.*` subtitles, thumbnail, and metadata; audio saves highest-quality `.mp3` with embedded cover art.
-- **UX-grouped Queue & live metadata**: Groups items in priority order (`Downloading` → `Needs Attention` → `Queued` → `Completed`), showing live video title, channel, author, progress, speed, and ETA.
+- **Per-item multi-format toggles & YouTube Shorts**: Select any combination of `720p`, `1080p`, and `MP3` per row (or configure defaults + MP3 bitrate `Best VBR` / `320k` / `256k` / `192k` / `128k` under `Settings → Formats`); uses `yt-dlp` shortest-dimension sorting (`-S res:`) so vertical 9:16 Shorts download at full 720p/1080p.
+- **QuickTime-friendly outputs with quality suffixes**: Videos prefer H.264/AAC `.mp4` (`Title [1080p].mp4`, `Title [720p].mp4`) with embedded `zh-TW`/`en.*` subtitles, thumbnail, and metadata; audio saves `.mp3` (`Title [VBR].mp3`, `Title [192k].mp3`, etc.) with embedded cover art so resolutions and bitrates never collide.
+- **UX-grouped Queue & actionable auth recovery**: Groups items in priority order (`Downloading` → `Fetching Video Info` → `Needs Attention` → `Ready to Start` → `Completed`) with group-level `Start All`, live video/channel/author progress, and root-cause authentication recovery prompts with one-click retry after sign-in.
 - **In-app `yt-dlp` self-update**: Check and install official GitHub Releases with SHA-256 verification into `~/Library/Application Support/YTK/bin/yt-dlp` (`Settings → Updates`), with opt-in launch check and one-click rollback to bundled version.
 - **Bilingual UI & native themes**: Instant Traditional Chinese (繁體中文) / English switching, Light / Dark / System theme sync, searchable History with Reveal in Finder, and POSIX process-group cleanup on cancel/quit.
 
@@ -48,14 +48,14 @@ swift test
 4. Package a versioned GitHub Release archive + `SHA256SUMS.txt`:
 
 ```bash
-./scripts/package-release.sh v1.0.0
+./scripts/package-release.sh v1.1.0
 ```
 
 ## File Locations
 
-- Video output (default): `~/Movies/YTK/<Channel>/<Title>.mp4`
-- Audio output (default): `~/Music/YTK/<Channel>/<Title>.mp3`
-- Playlists: `<OutputRoot>/<Channel>/<Playlist>/<Index> - <Title>.<ext>`
+- Video output (default): `~/Movies/YTK/<Channel>/<Title> [1080p].mp4` (or `[720p]`)
+- Audio output (default): `~/Music/YTK/<Channel>/<Title> [VBR].mp3` (or `[320k]`/`[256k]`/`[192k]`/`[128k]`)
+- Playlists: `<OutputRoot>/<Channel>/<Playlist>/<Index> - <Title> [<Quality>].<ext>`
 - App state & history: `~/Library/Application Support/YTK/` (`history.jsonl`, `queue.json`, `settings.json`, `session-cookies.txt`, `bin/yt-dlp`)
 
 ## Safety & Scope

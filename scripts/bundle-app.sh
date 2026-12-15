@@ -14,8 +14,9 @@ VENDOR_BIN_DIR="${ROOT_DIR}/vendor/bin"
 DIST_DIR="${ROOT_DIR}/dist"
 APP_NAME="YTK"
 APP_BUNDLE="${DIST_DIR}/${APP_NAME}.app"
-APP_VERSION="${YTK_VERSION:-1.0.0}"
+APP_VERSION="${YTK_VERSION:-1.1.0}"
 APP_VERSION="${APP_VERSION#v}"
+APP_BUILD="${YTK_BUILD_NUMBER:-${APP_VERSION}}"
 CONFIG="release"
 INSTALL_TO_APPLICATIONS=0
 LAUNCH_AFTER_BUILD=0
@@ -93,7 +94,7 @@ cat > "${APP_BUNDLE}/Contents/Info.plist" <<PLIST
     <key>CFBundleShortVersionString</key>
     <string>${APP_VERSION}</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>${APP_BUILD}</string>
     <key>LSApplicationCategoryType</key>
     <string>public.app-category.utilities</string>
     <key>LSMinimumSystemVersion</key>

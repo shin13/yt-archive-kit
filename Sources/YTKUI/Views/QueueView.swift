@@ -189,6 +189,17 @@ public struct QueueView: View {
                 .buttonStyle(.borderless)
                 .font(.system(size: 12, weight: .medium))
                 .disabled(state.toolchain.ytDlp == nil)
+            } else if group.kind == .queued {
+                Text(l10n.queuedNextStepHint)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+
+                Button(l10n.startAllQueuedButton) {
+                    state.startAllQueuedItems()
+                }
+                .buttonStyle(.borderless)
+                .font(.system(size: 12, weight: .medium))
+                .disabled(state.toolchain.ytDlp == nil)
             } else if group.kind == .completed {
                 Button(l10n.clearCompleted) {
                     state.clearCompleted()
@@ -217,6 +228,7 @@ public struct QueueView: View {
     private func groupSymbol(_ kind: QueueGroupKind) -> String {
         switch kind {
         case .active: return "arrow.down.circle.fill"
+        case .inspecting: return "magnifyingglass.circle.fill"
         case .attention: return "exclamationmark.triangle.fill"
         case .queued: return "tray.fill"
         case .completed: return "checkmark.circle.fill"
@@ -226,6 +238,7 @@ public struct QueueView: View {
     private func groupTint(_ kind: QueueGroupKind) -> Color {
         switch kind {
         case .active: return YTKTheme.statusTint(for: .downloading, scheme: colorScheme)
+        case .inspecting: return YTKTheme.statusTint(for: .inspecting, scheme: colorScheme)
         case .attention: return YTKTheme.statusTint(for: .failed, scheme: colorScheme)
         case .queued: return .secondary
         case .completed: return YTKTheme.statusTint(for: .succeeded, scheme: colorScheme)
@@ -260,7 +273,7 @@ public struct QueueView: View {
             Button {
                 state.requestArchiveAll()
             } label: {
-                Label(l10n.archiveAll, systemImage: "arrow.down.circle.fill")
+                Label(l10n.archiveAllButton(count: state.readyToArchiveCount), systemImage: "arrow.down.circle.fill")
                     .font(.system(size: 13, weight: .medium))
             }
             .buttonStyle(.borderedProminent)
@@ -344,10 +357,13 @@ private struct QueueItemRow: View {
                         .textSelection(.enabled)
 
                     if item.errorCode == "authentication_required" {
-                        HStack(spacing: 10) {
-                            Text(l10n.authPromptHint)
+                        let guidanceKind = YtDlpDiagnosticClassifier.authGuidanceKind(for: errorMessage)
+                        HStack(alignment: .center, spacing: 10) {
+                            Text(l10n.authPromptHint(for: guidanceKind, mode: state.settings.auth.mode))
                                 .font(.system(size: 12))
                                 .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 8)
                             Button(l10n.authSettingsButton) {
                                 state.selectedSettingsTab = .auth
                                 openSettings()
@@ -393,7 +409,7 @@ private struct QueueItemRow: View {
         return HStack(spacing: 4) {
             FormatPillButton(
                 label: "720p",
-                isSelected: item.selection.videoQuality == .p720,
+                isSelected: item.selection.contains(.p720),
                 isDisabled: pillsLocked
             ) {
                 state.toggleVideoQuality(itemID: item.id, quality: .p720)
@@ -401,7 +417,7 @@ private struct QueueItemRow: View {
 
             FormatPillButton(
                 label: "1080p",
-                isSelected: item.selection.videoQuality == .p1080,
+                isSelected: item.selection.contains(.p1080),
                 isDisabled: pillsLocked
             ) {
                 state.toggleVideoQuality(itemID: item.id, quality: .p1080)
