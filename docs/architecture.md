@@ -29,9 +29,10 @@ Package.swift
 
 ## Archive, Presence & Persistence Semantics
 
-- One `QueueItem` holds independent Audio (`MP3`) and Video (`720p` | `1080p`) toggles (enforcing ≥1 selected output via custom `Decodable`).
-- `YtDlpCommandBuilder` enforces `--ignore-config`, `--no-color`, `--` end-of-options before URLs, `-P <outputRoot>` (preventing `%` template crashes), `--trim-filenames 200`, and single-line JSON (`%j`) item lifecycle events (`YTK_ITEM_START` / `YTK_ITEM_DONE`).
-- Each selected preset runs as an independent variant; `ParentStatusAggregator` aggregates child outcomes (`succeeded`, `skipped`, `partial` only when ≥1 variant succeeded/skipped, `failed`, `cancelled`, `timed_out`).
+- One `QueueItem` holds independent multi-select toggles across Audio (`MP3`) and Video (`720p`, `1080p`), enforcing ≥1 selected output via custom `Decodable` (with v1.0.0 legacy single-quality fallback).
+- `YtDlpCommandBuilder` enforces `--ignore-config`, `--no-color`, `--` end-of-options before URLs, `-P <outputRoot>` (preventing `%` template crashes), `--trim-filenames 200`, single-line JSON (`%j`) item lifecycle events (`YTK_ITEM_START` / `YTK_ITEM_DONE`), 3-way `SubtitleOutputMode` (`--compat-options no-keep-subs` for `embedOnly`, optional `--write-auto-subs`), and video-only `ArchivalSettings` (`--write-description`, `--write-info-json --clean-info-json`, `--write-thumbnail --convert-thumbnails jpg`, `--no-write-playlist-metafiles`).
+- Each selected preset runs as an independent variant; `ArchiveCoordinator` deduplicates video archival sidecars per `outputRoot`, and `ParentStatusAggregator` aggregates child outcomes (`succeeded`, `skipped`, `partial` only when ≥1 variant succeeded/skipped, `failed`, `cancelled`, `timed_out`).
+- `AppUpdateChecker` checks `shin13/yt-archive-kit` GitHub Releases with strict SemVer precedence and HTTPS GitHub URL validation alongside `YtDlpUpdater`.
 - `HistoryStore` appends terminal variant outcomes to canonical JSONL (`~/Library/Application Support/YTK/history.jsonl`) using `NSLock` + `O_APPEND | O_EXLOCK` and resilient byte-level line splitting.
 - `PresenceChecker` treats a `(canonicalURL, preset)` pair as already archived only when a succeeded history record exists **and** at least one recorded output file resolves to a non-empty regular file on disk.
 - `NetscapeCookieFormatter` writes opt-in YouTube session cookies using POSIX `open(..., O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)` + `fsync` + `rename` inside a `0o700` Application Support directory.
