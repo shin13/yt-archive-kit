@@ -10,8 +10,19 @@ Native macOS app for archiving YouTube videos, Shorts, playlists, and MP3 audio 
 
 ## Install & Upgrade (macOS 14+, Apple Silicon)
 
+**Option A — Homebrew (recommended for easy upgrades):**
+
+```bash
+brew install --cask shin13/tap/ytk
+xattr -dr com.apple.quarantine /Applications/YTK.app   # first launch (ad-hoc signed)
+# Upgrade later:
+brew update && brew upgrade --cask ytk
+```
+
+**Option B — Direct download:**
+
 1. Download `YTK-vX.Y.Z-macos-arm64.zip` from [GitHub Releases](https://github.com/shin13/yt-archive-kit/releases).
-2. Unzip and move `YTK.app` to `/Applications`.
+2. Unzip and move `YTK.app` to `/Applications` (replace the old copy when upgrading).
 3. Clear the quarantine flag once before first launch (releases are ad-hoc signed):
 
 ```bash
@@ -20,7 +31,7 @@ xattr -dr com.apple.quarantine /Applications/YTK.app
 
 *Or open once, then allow in **System Settings → Privacy & Security → Open Anyway**.*
 
-**Upgrading from an earlier version:** Quit YTK, replace `/Applications/YTK.app` with the new version, and run the `xattr` command above again. Settings, queue, history, and your YouTube login session are stored in `~/Library/Application Support/YTK/` and stay intact.
+Settings, queue, history, and your YouTube login session are stored in `~/Library/Application Support/YTK/` and stay intact across upgrades.
 
 ## Highlights
 
