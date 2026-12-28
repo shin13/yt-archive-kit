@@ -129,6 +129,7 @@ public enum YtDlpCommandBuilder {
             if plan.settings.archival.saveThumbnail {
                 args.append(contentsOf: [
                     "--write-thumbnail",
+                    "--convert-thumbnails", "jpg",
                     "-o", "thumbnail:\(sidecarTemplate)",
                 ])
             }

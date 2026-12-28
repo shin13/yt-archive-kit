@@ -321,6 +321,8 @@ struct YtDlpEngineTests {
         #expect(videoArgs.contains("--clean-info-json"))
         #expect(videoArgs.contains("infojson:%(uploader,channel|Unknown)s/%(title)s.%(ext)s"))
         #expect(videoArgs.contains("--write-thumbnail"))
+        #expect(videoArgs.contains("--convert-thumbnails"))
+        #expect(videoArgs.contains("jpg"))
         #expect(videoArgs.contains("thumbnail:%(uploader,channel|Unknown)s/%(title)s.%(ext)s"))
         // Main video file remains on the flat path with quality suffix.
         #expect(videoArgs.contains("%(uploader,channel|Unknown)s/%(title)s [1080p].%(ext)s"))

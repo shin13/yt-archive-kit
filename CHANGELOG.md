@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **Subtitle enhancements** (`Settings → Formats`): optional auto-generated subtitle fallback (`--write-auto-subs`) and a unified 3-way subtitle output selector (`Embed in MP4 only`, `Embed in MP4 + keep .srt`, `Save standalone .srt only`).
-- **Archival extras for video** (`Settings → Formats`): optional saving of video descriptions (`.description`), cleaned metadata (`.info.json` via `--clean-info-json`), and standalone original thumbnails alongside video files (keeping the flat directory layout and leaving MP3 audio untouched, with multi-video deduplication).
+- **Archival extras for video** (`Settings → Formats`): optional saving of video descriptions (`.description`), cleaned metadata (`.info.json` via `--clean-info-json`), and standalone `.jpg` thumbnails alongside video files (keeping the flat directory layout and leaving MP3 audio untouched, with multi-video deduplication).
 - **YTK app update checker & Homebrew Cask packaging**: GitHub Releases update checker for `YTK.app` under `Settings → Updates` (with optional launch banner) and automatic `dist/ytk.rb` Homebrew Cask generation in `scripts/package-release.sh`.
 - Concise bilingual documentation (`README.md` and `README.zh-TW.md`) with native Retina UI screenshots of the Queue and Settings windows.
 - Verbatim third-party license texts under `LICENSES/` (`GPL-3.0-only.txt`, `QuickJS-NG-MIT.txt`, `yt-dlp-Unlicense.txt`).

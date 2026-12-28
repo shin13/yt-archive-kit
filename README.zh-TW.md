@@ -26,7 +26,7 @@ xattr -dr com.apple.quarantine /Applications/YTK.app
 
 - **開箱即用**：`YTK.app` 內建 `yt-dlp`、`QuickJS-NG` 與 `ffmpeg`/`ffprobe`，不需安裝 Homebrew 或 Python。
 - **單項多格式勾選**：每條連結可自由複選 `720p`、`1080p`、`MP3`，直式 Shorts 亦能維持完整解析度。
-- **即開即播的輸出格式**：影片輸出 QuickTime 相容 `.mp4`（支援自動字幕補抓、內嵌或保留 `.srt`，以及選配 `.description`/`.info.json`/原始封面封存），音訊輸出 `.mp3`（可選 `VBR` / `320k`–`128k` 與封面），檔名自動標註 `[1080p]` / `[VBR]` 避免覆蓋。
+- **即開即播的輸出格式**：影片輸出 QuickTime 相容 `.mp4`（支援自動字幕補抓、內嵌或保留 `.srt`，以及選配 `.description`/`.info.json`/`.jpg` 封面封存），音訊輸出 `.mp3`（可選 `VBR` / `320k`–`128k` 與封面），檔名自動標註 `[1080p]` / `[VBR]` 避免覆蓋。
 - **內建 YouTube 登入（選用）**：隔離 WebView 登入（`設定 → 驗證`），免開鑰匙圈或完全磁碟取用權限，並支援帳號保護降速模式。
 - **內建更新檢查**：於 `設定 → 更新` 檢查新版 `YTK.app`，並支援一鍵 SHA-256 驗證更新或還原 `yt-dlp`。
 - **原生 macOS 體驗**：即時切換繁體中文 / English、淺色 / 深色 / 跟隨系統外觀、可搜尋歷史紀錄與完整背景行程清理。
