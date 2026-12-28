@@ -62,17 +62,15 @@ cask "ytk" do
 
   url "https://github.com/shin13/yt-archive-kit/releases/download/v#{version}/YTK-v#{version}-macos-arm64.zip"
   name "YTK"
-  desc "Self-contained native macOS app for archiving YouTube videos, Shorts, playlists, and MP3 audio"
+  desc "Native macOS app for archiving YouTube videos, Shorts, playlists, and MP3"
   homepage "https://github.com/shin13/yt-archive-kit"
 
-  depends_on macos: ">= :sonoma"
+  depends_on macos: :sonoma
   depends_on arch: :arm64
 
   app "YTK.app"
 
-  zap trash: [
-    "~/Library/Application Support/YTK",
-  ]
+  zap trash: "~/Library/Application Support/YTK"
 
   caveats <<~EOS
     YTK releases are ad-hoc signed. If macOS Gatekeeper blocks the first launch, run:

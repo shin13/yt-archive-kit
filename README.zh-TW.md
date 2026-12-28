@@ -10,8 +10,19 @@
 
 ## 安裝與更新（macOS 14+，Apple Silicon）
 
+**方式一：Homebrew（方便日後一鍵升級）**
+
+```bash
+brew install --cask shin13/tap/ytk
+xattr -dr com.apple.quarantine /Applications/YTK.app   # 首次開啟前解除隔離（ad-hoc 簽章）
+# 日後升級：
+brew update && brew upgrade --cask ytk
+```
+
+**方式二：直接下載**
+
 1. 前往 [GitHub Releases](https://github.com/shin13/yt-archive-kit/releases) 下載最新 `YTK-vX.Y.Z-macos-arm64.zip`。
-2. 解壓縮並將 `YTK.app` 拖入 `/Applications`。
+2. 解壓縮並將 `YTK.app` 拖入 `/Applications`（更新時直接覆蓋取代舊版即可）。
 3. 首次開啟前於終端機執行一次解除隔離（釋出版本採 ad-hoc 簽章）：
 
 ```bash
@@ -20,7 +31,7 @@ xattr -dr com.apple.quarantine /Applications/YTK.app
 
 *或先雙擊開啟一次，再至「**系統設定 → 隱私權與安全性 → 強制打開**」。*
 
-**從舊版更新：** 先結束 YTK，將新版 `YTK.app` 覆蓋取代 `/Applications/YTK.app`，並再執行一次上方 `xattr` 指令。設定、佇列、歷史紀錄與 YouTube 登入工作階段皆存於 `~/Library/Application Support/YTK/`，更新時會自動完整保留。
+設定、佇列、歷史紀錄與 YouTube 登入工作階段皆存於 `~/Library/Application Support/YTK/`，更新時會自動完整保留。
 
 ## 重點功能
 
