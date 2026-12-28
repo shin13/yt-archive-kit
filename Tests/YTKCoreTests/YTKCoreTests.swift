@@ -391,6 +391,53 @@ struct YtDlpEngineTests {
         #expect(!requests[1].arguments.contains("--write-info-json"))
     }
 
+    @Test("AppUpdateChecker compares SemVer safely, validates release URLs, and ignores drafts/untrusted hosts")
+    func appUpdateCheckerSemVerAndValidation() async throws {
+        // SemVer precedence checks
+        #expect(AppUpdateChecker.isNewer(latest: "v1.2.0", current: "1.1.0") == true)
+        #expect(AppUpdateChecker.isNewer(latest: "1.10.0", current: "1.2.0") == true)
+        #expect(AppUpdateChecker.isNewer(latest: "1.2.0", current: "1.2.0-beta.1") == true)
+        #expect(AppUpdateChecker.isNewer(latest: "1.2.0-beta.1", current: "1.2.0") == false)
+        #expect(AppUpdateChecker.isNewer(latest: "1.2.0", current: "1.2.0") == false)
+        #expect(AppUpdateChecker.isNewer(latest: "1.2.0", current: "dev") == false)
+
+        // Trusted GitHub release payload succeeds
+        let validPayload = Data(#"""
+        {
+          "tag_name": "v1.2.0",
+          "html_url": "https://github.com/shin13/yt-archive-kit/releases/tag/v1.2.0",
+          "draft": false,
+          "prerelease": false
+        }
+        """#.utf8)
+        let loader = FakeHTTPDataLoader(responses: [AppUpdateChecker.latestReleaseAPI: validPayload])
+        let checker = AppUpdateChecker(httpLoader: loader)
+        let result = try await checker.checkForUpdate(currentVersion: "1.1.0")
+        #expect(result.updateAvailable == true)
+        #expect(result.latestVersion == "1.2.0")
+        #expect(result.release.releasePageURL.absoluteString == "https://github.com/shin13/yt-archive-kit/releases/tag/v1.2.0")
+
+        let upToDate = try await checker.checkForUpdate(currentVersion: "1.2.0")
+        #expect(upToDate.updateAvailable == false)
+
+        // Untrusted release URL must be rejected
+        let untrustedPayload = Data(#"""
+        {
+          "tag_name": "v9.9.9",
+          "html_url": "https://evil.example.com/shin13/yt-archive-kit/releases/tag/v9.9.9",
+          "draft": false,
+          "prerelease": false
+        }
+        """#.utf8)
+        #expect(throws: AppUpdateError.untrustedReleaseURL) {
+            _ = try AppUpdateChecker.parseReleaseJSON(untrustedPayload)
+        }
+
+        // Legacy settings JSON without checkAppUpdatesOnLaunch defaults cleanly to false
+        let legacySettings = try JSONDecoder().decode(AppSettings.self, from: Data("{}".utf8))
+        #expect(legacySettings.checkAppUpdatesOnLaunch == false)
+    }
+
     @Test("Audio MP3 command respects configured MP3 audio quality and defaults to best VBR")
     func audioMP3QualityCommandAndPersistence() throws {
         let toolchain = ResolvedToolchain(

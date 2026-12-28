@@ -38,6 +38,11 @@ public struct L10n: Sendable {
     }
 
     // MARK: - Update Banner
+    public func appUpdateAvailableBanner(latest: String, current: String) -> String {
+        t("有新版 YTK \(latest) 可下載（目前：\(current)）", "YTK \(latest) is available (current: \(current)).")
+    }
+    public var openReleasePageButton: String { t("前往下載", "Download…") }
+
     public func updateAvailableBanner(latest: String, current: String?) -> String {
         let cur = current ?? t("未知", "unknown")
         return t("有新版 yt-dlp \(latest) 可更新（目前：\(cur)）", "yt-dlp \(latest) is available (current: \(cur)).")
@@ -67,6 +72,12 @@ public struct L10n: Sendable {
 
     // MARK: - Update Status
     public var checkingUpdatesStatus: String { t("正在檢查 GitHub Releases…", "Checking GitHub Releases…") }
+    public func appUpdateAvailableStatus(_ version: String) -> String {
+        t("有新版 YTK 可下載：v\(version)", "YTK update available: v\(version)")
+    }
+    public func appUpToDateStatus(_ version: String) -> String {
+        t("YTK 已是最新版本（\(version)）", "YTK is up to date (\(version)).")
+    }
     public func updateAvailableStatus(_ version: String) -> String {
         t("有新版可安裝：\(version)", "Update available: \(version)")
     }
@@ -409,7 +420,14 @@ public struct L10n: Sendable {
     public var testAuthButton: String { t("測試驗證 / Cookies", "Test Auth / Cookies") }
     public var testingAuthStatus: String { t("正在連線 YouTube 測試…", "Testing with YouTube…") }
 
-    // Tools tab
+    // Tools & Updates tab
+    public var sectionYTKApp: String { t("YTK 應用程式", "YTK App") }
+    public var checkAppUpdatesOnLaunchToggle: String {
+        t("啟動時背景檢查 YTK 新版（僅提示，前往 GitHub Releases 下載）", "Check for YTK app updates on launch (opens GitHub Releases)")
+    }
+    public func downloadAppVersionButton(_ version: String) -> String {
+        t("下載 v\(version)…", "Download v\(version)…")
+    }
     public var sectionYtDlpEngine: String { t("yt-dlp 下載引擎", "yt-dlp Engine") }
     public var versionLabel: String { t("版本", "Version") }
     public var sourceLabel: String { t("來源", "Source") }

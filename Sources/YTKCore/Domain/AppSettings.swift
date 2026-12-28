@@ -317,6 +317,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
     public var language: AppLanguage
     public var appearance: AppearanceMode
     public var gentlePacingEnabled: Bool
+    public var checkAppUpdatesOnLaunch: Bool
     public var checkYtDlpUpdatesOnLaunch: Bool
     public var notifyOnBackgroundCompletion: Bool
     public var customYtDlpPath: String
@@ -335,6 +336,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
         language: AppLanguage = .zhHant,
         appearance: AppearanceMode = .system,
         gentlePacingEnabled: Bool = false,
+        checkAppUpdatesOnLaunch: Bool = false,
         checkYtDlpUpdatesOnLaunch: Bool = false,
         notifyOnBackgroundCompletion: Bool = true,
         customYtDlpPath: String = "",
@@ -352,6 +354,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
         self.language = language
         self.appearance = appearance
         self.gentlePacingEnabled = gentlePacingEnabled
+        self.checkAppUpdatesOnLaunch = checkAppUpdatesOnLaunch
         self.checkYtDlpUpdatesOnLaunch = checkYtDlpUpdatesOnLaunch
         self.notifyOnBackgroundCompletion = notifyOnBackgroundCompletion
         self.customYtDlpPath = customYtDlpPath
@@ -372,6 +375,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
         case language
         case appearance
         case gentlePacingEnabled
+        case checkAppUpdatesOnLaunch
         case checkYtDlpUpdatesOnLaunch
         case notifyOnBackgroundCompletion
         case customYtDlpPath
@@ -404,6 +408,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
         self.language = try container.decodeIfPresent(AppLanguage.self, forKey: .language) ?? .zhHant
         self.appearance = try container.decodeIfPresent(AppearanceMode.self, forKey: .appearance) ?? .system
         self.gentlePacingEnabled = try container.decodeIfPresent(Bool.self, forKey: .gentlePacingEnabled) ?? false
+        self.checkAppUpdatesOnLaunch = try container.decodeIfPresent(Bool.self, forKey: .checkAppUpdatesOnLaunch) ?? false
         self.checkYtDlpUpdatesOnLaunch = try container.decodeIfPresent(Bool.self, forKey: .checkYtDlpUpdatesOnLaunch) ?? false
         self.notifyOnBackgroundCompletion = try container.decodeIfPresent(Bool.self, forKey: .notifyOnBackgroundCompletion) ?? true
         self.customYtDlpPath = try container.decodeIfPresent(String.self, forKey: .customYtDlpPath) ?? ""
@@ -425,6 +430,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
         try container.encode(language, forKey: .language)
         try container.encode(appearance, forKey: .appearance)
         try container.encode(gentlePacingEnabled, forKey: .gentlePacingEnabled)
+        try container.encode(checkAppUpdatesOnLaunch, forKey: .checkAppUpdatesOnLaunch)
         try container.encode(checkYtDlpUpdatesOnLaunch, forKey: .checkYtDlpUpdatesOnLaunch)
         try container.encode(notifyOnBackgroundCompletion, forKey: .notifyOnBackgroundCompletion)
         try container.encode(customYtDlpPath, forKey: .customYtDlpPath)

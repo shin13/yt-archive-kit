@@ -528,6 +528,36 @@ public struct SettingsView: View {
 
     private var updatesTab: some View {
         Form {
+            Section(l10n.sectionYTKApp) {
+                LabeledContent(l10n.versionLabel) {
+                    Text(state.appVersion)
+                        .font(.system(size: 13).monospaced())
+                }
+
+                Toggle(l10n.checkAppUpdatesOnLaunchToggle, isOn: $state.settings.checkAppUpdatesOnLaunch)
+                    .onChange(of: state.settings.checkAppUpdatesOnLaunch) { state.persistSettings() }
+
+                HStack(spacing: 10) {
+                    Button(l10n.checkForUpdateButton) {
+                        Task { await state.checkForAppUpdate(userInitiated: true) }
+                    }
+                    .disabled(state.isCheckingAppUpdate)
+
+                    if let appUpdate = state.availableAppUpdate, appUpdate.updateAvailable {
+                        Button(l10n.downloadAppVersionButton(appUpdate.latestVersion)) {
+                            state.openAppReleasePage()
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                }
+
+                if let status = state.appUpdateStatusMessage {
+                    Text(status)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                }
+            }
+
             Section(l10n.sectionYtDlpEngine) {
                 LabeledContent(l10n.versionLabel) {
                     Text(state.ytDlpVersion ?? l10n.unavailableLabel)
