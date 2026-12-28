@@ -43,6 +43,10 @@ public struct MainWindowView: View {
             .navigationSplitViewColumnWidth(min: 185, ideal: 210, max: 245)
         } detail: {
             VStack(spacing: 0) {
+                if let appUpdate = state.availableAppUpdate, appUpdate.updateAvailable, !state.appUpdateBannerDismissed {
+                    appUpdateBanner(appUpdate)
+                    Divider()
+                }
                 if let update = state.availableUpdate, update.updateAvailable, !state.updateBannerDismissed {
                     updateBanner(update)
                     Divider()
@@ -180,6 +184,30 @@ public struct MainWindowView: View {
         .padding(.horizontal, 16)
         .padding(.top, 10)
         .padding(.bottom, 8)
+    }
+
+    private func appUpdateBanner(_ update: AppUpdateCheckResult) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "sparkles")
+                .font(.system(size: 15))
+                .foregroundStyle(.blue)
+            Text(l10n.appUpdateAvailableBanner(latest: update.latestVersion, current: update.currentVersion))
+                .font(.system(size: 13))
+            Spacer()
+            Button(l10n.openReleasePageButton) {
+                state.openAppReleasePage()
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+            Button(l10n.later) {
+                state.appUpdateBannerDismissed = true
+            }
+            .buttonStyle(.borderless)
+            .controlSize(.small)
+        }
+        .padding(.horizontal, YTKTheme.pagePadding)
+        .padding(.vertical, 10)
+        .background(YTKTheme.infoBoxFill(for: colorScheme))
     }
 
     private func updateBanner(_ update: YtDlpUpdateCheckResult) -> some View {

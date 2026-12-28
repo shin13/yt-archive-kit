@@ -7,7 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-28
+
 ### Added
+- **Subtitle enhancements** (`Settings → Formats`): optional auto-generated subtitle fallback (`--write-auto-subs`) and a unified 3-way subtitle output selector (`Embed in MP4 only`, `Embed in MP4 + keep .srt`, `Save standalone .srt only`).
+- **Archival extras for video** (`Settings → Formats`): optional saving of video descriptions (`.description`), cleaned metadata (`.info.json` via `--clean-info-json`), and standalone `.jpg` thumbnails alongside video files (keeping the flat directory layout and leaving MP3 audio untouched, with multi-video deduplication).
+- **YTK app update checker & Homebrew Cask packaging**: GitHub Releases update checker for `YTK.app` under `Settings → Updates` (with optional launch banner) and automatic `dist/ytk.rb` Homebrew Cask generation in `scripts/package-release.sh`.
 - Concise bilingual documentation (`README.md` and `README.zh-TW.md`) with native Retina UI screenshots of the Queue and Settings windows.
 - Verbatim third-party license texts under `LICENSES/` (`GPL-3.0-only.txt`, `QuickJS-NG-MIT.txt`, `yt-dlp-Unlicense.txt`).
 - Automatic bundling of `LICENSE`, `ACKNOWLEDGMENTS.md`, third-party licenses, and generated `BUNDLED-VERSIONS.txt` into `YTK.app/Contents/Resources/Licenses/` during packaging (`scripts/bundle-app.sh` and `scripts/package-release.sh`).
@@ -40,7 +45,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Initial public release of `yt-archive-kit` (pre-native macOS redesign).
 
-[Unreleased]: https://github.com/shin13/yt-archive-kit/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/shin13/yt-archive-kit/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/shin13/yt-archive-kit/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/shin13/yt-archive-kit/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/shin13/yt-archive-kit/compare/v0.1.0...v1.0.0
 [0.1.0]: https://github.com/shin13/yt-archive-kit/releases/tag/v0.1.0

@@ -38,6 +38,11 @@ public struct L10n: Sendable {
     }
 
     // MARK: - Update Banner
+    public func appUpdateAvailableBanner(latest: String, current: String) -> String {
+        t("有新版 YTK \(latest) 可下載（目前：\(current)）", "YTK \(latest) is available (current: \(current)).")
+    }
+    public var openReleasePageButton: String { t("前往下載", "Download…") }
+
     public func updateAvailableBanner(latest: String, current: String?) -> String {
         let cur = current ?? t("未知", "unknown")
         return t("有新版 yt-dlp \(latest) 可更新（目前：\(cur)）", "yt-dlp \(latest) is available (current: \(cur)).")
@@ -67,6 +72,12 @@ public struct L10n: Sendable {
 
     // MARK: - Update Status
     public var checkingUpdatesStatus: String { t("正在檢查 GitHub Releases…", "Checking GitHub Releases…") }
+    public func appUpdateAvailableStatus(_ version: String) -> String {
+        t("有新版 YTK 可下載：v\(version)", "YTK update available: v\(version)")
+    }
+    public func appUpToDateStatus(_ version: String) -> String {
+        t("YTK 已是最新版本（\(version)）", "YTK is up to date (\(version)).")
+    }
     public func updateAvailableStatus(_ version: String) -> String {
         t("有新版可安裝：\(version)", "Update available: \(version)")
     }
@@ -330,8 +341,27 @@ public struct L10n: Sendable {
 
     public var sectionSubtitles: String { t("影片字幕", "Subtitles (Video)") }
     public var downloadSubtitlesToggle: String { t("下載字幕", "Download subtitles") }
-    public var embedSubtitlesToggle: String { t("內嵌字幕至 MP4", "Embed subtitles into MP4") }
+    public var includeAutoSubsToggle: String {
+        t("無人工字幕時補抓自動字幕", "Fallback to auto-generated subtitles")
+    }
+    public var subtitleOutputModeLabel: String { t("字幕輸出方式", "Subtitle Output") }
+    public func subtitleOutputModeDisplay(_ mode: SubtitleOutputMode) -> String {
+        switch mode {
+        case .embedOnly: return t("僅內嵌至 MP4", "Embed in MP4 only")
+        case .embedAndKeepSRT: return t("內嵌至 MP4 並保留 .srt", "Embed in MP4 + keep .srt")
+        case .standaloneSRTOnly: return t("僅存為獨立 .srt 檔", "Save standalone .srt only")
+        }
+    }
     public var subtitleLanguagesLabel: String { t("字幕語言（逗號分隔）", "Languages (comma-separated)") }
+
+    public var sectionArchivalExtras: String { t("封存附加檔（僅影片）", "Archival Extras (Video Only)") }
+    public var saveDescriptionToggle: String { t("保存影片說明（.description）", "Save video description (.description)") }
+    public var saveInfoJSONToggle: String { t("保存乾淨中繼資料（.info.json）", "Save cleaned metadata (.info.json)") }
+    public var saveThumbnailToggle: String { t("保存獨立封面檔（.jpg）", "Save standalone thumbnail (.jpg)") }
+    public var archivalExtrasHint: String {
+        t("附加檔將以相同前綴存放在影片同目錄（不影響 MP3 音訊）；.info.json 會自動過濾暫時性串流網址。",
+          "Saved alongside the video file using matching filenames (MP3 audio is untouched); .info.json strips transient stream URLs.")
+    }
 
     public var sectionAuth: String { t("YouTube 身分驗證（選用）", "YouTube Authentication (Optional)") }
     public var authGuideTitle: String { t("為什麼需要驗證？", "Why is authentication needed?") }
@@ -390,7 +420,14 @@ public struct L10n: Sendable {
     public var testAuthButton: String { t("測試驗證 / Cookies", "Test Auth / Cookies") }
     public var testingAuthStatus: String { t("正在連線 YouTube 測試…", "Testing with YouTube…") }
 
-    // Tools tab
+    // Tools & Updates tab
+    public var sectionYTKApp: String { t("YTK 應用程式", "YTK App") }
+    public var checkAppUpdatesOnLaunchToggle: String {
+        t("啟動時背景檢查 YTK 新版（僅提示，前往 GitHub Releases 下載）", "Check for YTK app updates on launch (opens GitHub Releases)")
+    }
+    public func downloadAppVersionButton(_ version: String) -> String {
+        t("下載 v\(version)…", "Download v\(version)…")
+    }
     public var sectionYtDlpEngine: String { t("yt-dlp 下載引擎", "yt-dlp Engine") }
     public var versionLabel: String { t("版本", "Version") }
     public var sourceLabel: String { t("來源", "Source") }

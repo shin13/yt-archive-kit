@@ -48,6 +48,12 @@ public final class AppState {
     public var systemColorScheme: ColorScheme = YTKTheme.currentSystemColorScheme()
 
     public var toolchain: ResolvedToolchain
+    public var appVersion: String = AppUpdateChecker.currentAppVersion()
+    public var availableAppUpdate: AppUpdateCheckResult?
+    public var isCheckingAppUpdate: Bool = false
+    public var appUpdateStatusMessage: String?
+    public var appUpdateBannerDismissed: Bool = false
+
     public var ytDlpVersion: String?
     public var availableUpdate: YtDlpUpdateCheckResult?
     public var isCheckingUpdate: Bool = false
@@ -71,6 +77,7 @@ public final class AppState {
     private let historyStore: HistoryStore
     private let binaryResolver: BinaryResolver
     private let updater: YtDlpUpdater
+    private let appUpdateChecker: AppUpdateChecker
     private let coordinator: ArchiveCoordinator
     private var inspectTasks: [UUID: TrackedInspectTask] = [:]
     private var archiveTasks: [UUID: Task<Void, Never>] = [:]
@@ -99,6 +106,7 @@ public final class AppState {
         self.binaryResolver = resolver
         self.toolchain = resolver.resolveToolchain(settings: resolvedSettings)
         self.updater = YtDlpUpdater(appPaths: appPaths, processRunner: processRunner)
+        self.appUpdateChecker = AppUpdateChecker()
         self.coordinator = ArchiveCoordinator(
             appPaths: appPaths,
             binaryResolver: resolver,
@@ -191,6 +199,10 @@ public final class AppState {
 
         if settings.notifyOnBackgroundCompletion {
             requestNotificationAuthorizationIfBundled()
+        }
+
+        if settings.checkAppUpdatesOnLaunch {
+            await checkForAppUpdate(userInitiated: false)
         }
 
         if settings.checkYtDlpUpdatesOnLaunch {
@@ -627,6 +639,35 @@ public final class AppState {
         defer { isTestingAuth = false }
 
         authTestResult = await coordinator.testAuthentication(settings: currentSettings)
+    }
+
+    public func checkForAppUpdate(userInitiated: Bool) async {
+        guard !isCheckingAppUpdate else { return }
+        isCheckingAppUpdate = true
+        if userInitiated {
+            appUpdateStatusMessage = l10n.checkingUpdatesStatus
+        }
+        defer { isCheckingAppUpdate = false }
+
+        do {
+            let result = try await appUpdateChecker.checkForUpdate(currentVersion: appVersion)
+            availableAppUpdate = result
+            if result.updateAvailable {
+                appUpdateBannerDismissed = false
+                appUpdateStatusMessage = l10n.appUpdateAvailableStatus(result.latestVersion)
+            } else if userInitiated {
+                appUpdateStatusMessage = l10n.appUpToDateStatus(result.currentVersion)
+            }
+        } catch {
+            if userInitiated {
+                appUpdateStatusMessage = error.localizedDescription
+            }
+        }
+    }
+
+    public func openAppReleasePage() {
+        guard let url = availableAppUpdate?.release.releasePageURL else { return }
+        NSWorkspace.shared.open(url)
     }
 
     public func checkForYtDlpUpdate(userInitiated: Bool) async {
