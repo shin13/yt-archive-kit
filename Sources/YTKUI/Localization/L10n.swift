@@ -330,7 +330,17 @@ public struct L10n: Sendable {
 
     public var sectionSubtitles: String { t("影片字幕", "Subtitles (Video)") }
     public var downloadSubtitlesToggle: String { t("下載字幕", "Download subtitles") }
-    public var embedSubtitlesToggle: String { t("內嵌字幕至 MP4", "Embed subtitles into MP4") }
+    public var includeAutoSubsToggle: String {
+        t("無人工字幕時補抓自動字幕", "Fallback to auto-generated subtitles")
+    }
+    public var subtitleOutputModeLabel: String { t("字幕輸出方式", "Subtitle Output") }
+    public func subtitleOutputModeDisplay(_ mode: SubtitleOutputMode) -> String {
+        switch mode {
+        case .embedOnly: return t("僅內嵌至 MP4", "Embed in MP4 only")
+        case .embedAndKeepSRT: return t("內嵌至 MP4 並保留 .srt", "Embed in MP4 + keep .srt")
+        case .standaloneSRTOnly: return t("僅存為獨立 .srt 檔", "Save standalone .srt only")
+        }
+    }
     public var subtitleLanguagesLabel: String { t("字幕語言（逗號分隔）", "Languages (comma-separated)") }
 
     public var sectionAuth: String { t("YouTube 身分驗證（選用）", "YouTube Authentication (Optional)") }
