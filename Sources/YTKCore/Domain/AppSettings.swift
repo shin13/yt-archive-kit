@@ -269,6 +269,39 @@ public struct SubtitleSettings: Codable, Sendable, Equatable {
     }
 }
 
+public struct ArchivalSettings: Codable, Sendable, Equatable {
+    public var saveDescription: Bool
+    public var saveInfoJSON: Bool
+    public var saveThumbnail: Bool
+
+    public init(
+        saveDescription: Bool = false,
+        saveInfoJSON: Bool = false,
+        saveThumbnail: Bool = false
+    ) {
+        self.saveDescription = saveDescription
+        self.saveInfoJSON = saveInfoJSON
+        self.saveThumbnail = saveThumbnail
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case saveDescription
+        case saveInfoJSON
+        case saveThumbnail
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.saveDescription = try container.decodeIfPresent(Bool.self, forKey: .saveDescription) ?? false
+        self.saveInfoJSON = try container.decodeIfPresent(Bool.self, forKey: .saveInfoJSON) ?? false
+        self.saveThumbnail = try container.decodeIfPresent(Bool.self, forKey: .saveThumbnail) ?? false
+    }
+
+    public var hasAnyEnabled: Bool {
+        saveDescription || saveInfoJSON || saveThumbnail
+    }
+}
+
 public struct AppSettings: Codable, Sendable, Equatable {
     public static let minConcurrency = 1
     public static let maxConcurrency = 4
@@ -279,6 +312,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
     public var mp3AudioQuality: MP3AudioQuality
     public var maxConcurrentDownloads: Int
     public var subtitles: SubtitleSettings
+    public var archival: ArchivalSettings
     public var auth: AuthSettings
     public var language: AppLanguage
     public var appearance: AppearanceMode
@@ -296,6 +330,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
         mp3AudioQuality: MP3AudioQuality = .bestVBR,
         maxConcurrentDownloads: Int = 2,
         subtitles: SubtitleSettings = SubtitleSettings(),
+        archival: ArchivalSettings = ArchivalSettings(),
         auth: AuthSettings = AuthSettings(),
         language: AppLanguage = .zhHant,
         appearance: AppearanceMode = .system,
@@ -312,6 +347,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
         self.mp3AudioQuality = mp3AudioQuality
         self.maxConcurrentDownloads = min(max(maxConcurrentDownloads, Self.minConcurrency), Self.maxConcurrency)
         self.subtitles = subtitles
+        self.archival = archival
         self.auth = auth
         self.language = language
         self.appearance = appearance
@@ -330,6 +366,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
         case mp3AudioQuality
         case maxConcurrentDownloads
         case subtitles
+        case archival
         case auth
         case cookieFilePath // Legacy key fallback for seamless upgrade
         case language
@@ -352,6 +389,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
         let rawConcurrency = try container.decodeIfPresent(Int.self, forKey: .maxConcurrentDownloads) ?? 2
         self.maxConcurrentDownloads = min(max(rawConcurrency, Self.minConcurrency), Self.maxConcurrency)
         self.subtitles = try container.decodeIfPresent(SubtitleSettings.self, forKey: .subtitles) ?? SubtitleSettings()
+        self.archival = try container.decodeIfPresent(ArchivalSettings.self, forKey: .archival) ?? ArchivalSettings()
 
         if let decodedAuth = try container.decodeIfPresent(AuthSettings.self, forKey: .auth) {
             self.auth = decodedAuth
@@ -382,6 +420,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
         try container.encode(mp3AudioQuality, forKey: .mp3AudioQuality)
         try container.encode(maxConcurrentDownloads, forKey: .maxConcurrentDownloads)
         try container.encode(subtitles, forKey: .subtitles)
+        try container.encode(archival, forKey: .archival)
         try container.encode(auth, forKey: .auth)
         try container.encode(language, forKey: .language)
         try container.encode(appearance, forKey: .appearance)

@@ -10,6 +10,7 @@ public struct ArchiveExecutionPlan: Sendable, Equatable {
     public let outputRoot: URL
     public let archiveIndexFile: URL?
     public let replaceExisting: Bool
+    public let includeArchivalExtras: Bool
     public let settings: AppSettings
     public let toolchain: ResolvedToolchain
 
@@ -20,6 +21,7 @@ public struct ArchiveExecutionPlan: Sendable, Equatable {
         outputRoot: URL,
         archiveIndexFile: URL? = nil,
         replaceExisting: Bool = false,
+        includeArchivalExtras: Bool = true,
         settings: AppSettings,
         toolchain: ResolvedToolchain
     ) {
@@ -29,6 +31,7 @@ public struct ArchiveExecutionPlan: Sendable, Equatable {
         self.outputRoot = outputRoot
         self.archiveIndexFile = archiveIndexFile
         self.replaceExisting = replaceExisting
+        self.includeArchivalExtras = includeArchivalExtras
         self.settings = settings
         self.toolchain = toolchain
     }
@@ -105,6 +108,31 @@ public enum YtDlpCommandBuilder {
             ),
             "--trim-filenames", "200",
         ])
+
+        if plan.preset.mode == .video, plan.includeArchivalExtras, plan.settings.archival.hasAnyEnabled {
+            let sidecarTemplate = relativeOutputTemplate(isPlaylist: plan.isPlaylist, preset: nil)
+            // Keep playlist folders tidy by writing sidecars per video only, not extra playlist-level metafiles.
+            args.append("--no-write-playlist-metafiles")
+            if plan.settings.archival.saveDescription {
+                args.append(contentsOf: [
+                    "--write-description",
+                    "-o", "description:\(sidecarTemplate)",
+                ])
+            }
+            if plan.settings.archival.saveInfoJSON {
+                args.append(contentsOf: [
+                    "--write-info-json",
+                    "--clean-info-json",
+                    "-o", "infojson:\(sidecarTemplate)",
+                ])
+            }
+            if plan.settings.archival.saveThumbnail {
+                args.append(contentsOf: [
+                    "--write-thumbnail",
+                    "-o", "thumbnail:\(sidecarTemplate)",
+                ])
+            }
+        }
 
         if plan.replaceExisting {
             args.append("--force-overwrites")

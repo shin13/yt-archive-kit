@@ -343,6 +343,15 @@ public struct L10n: Sendable {
     }
     public var subtitleLanguagesLabel: String { t("字幕語言（逗號分隔）", "Languages (comma-separated)") }
 
+    public var sectionArchivalExtras: String { t("封存附加檔（僅影片）", "Archival Extras (Video Only)") }
+    public var saveDescriptionToggle: String { t("保存影片說明（.description）", "Save video description (.description)") }
+    public var saveInfoJSONToggle: String { t("保存乾淨中繼資料（.info.json）", "Save cleaned metadata (.info.json)") }
+    public var saveThumbnailToggle: String { t("保存獨立原始封面檔", "Save standalone original thumbnail") }
+    public var archivalExtrasHint: String {
+        t("附加檔將以相同前綴存放在影片同目錄（不影響 MP3 音訊）；.info.json 會自動過濾暫時性串流網址。",
+          "Saved alongside the video file using matching filenames (MP3 audio is untouched); .info.json strips transient stream URLs.")
+    }
+
     public var sectionAuth: String { t("YouTube 身分驗證（選用）", "YouTube Authentication (Optional)") }
     public var authGuideTitle: String { t("為什麼需要驗證？", "Why is authentication needed?") }
     public var authGuideBody: String {

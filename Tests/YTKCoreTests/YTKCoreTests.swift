@@ -285,6 +285,112 @@ struct YtDlpEngineTests {
         #expect(decoded == keepSRTSettings.subtitles)
     }
 
+    @Test("Archival extras attach clean flat sidecars for video only and deduplicate multi-video downloads")
+    func archivalExtrasCommandAndCoordinatorDeduplication() async throws {
+        let toolchain = ResolvedToolchain(
+            ytDlp: ResolvedBinary(url: URL(fileURLWithPath: "/app/bin/yt-dlp"), source: .appBundle),
+            ffmpeg: ResolvedBinary(url: URL(fileURLWithPath: "/app/bin/ffmpeg"), source: .appBundle),
+            ffprobe: ResolvedBinary(url: URL(fileURLWithPath: "/app/bin/ffprobe"), source: .appBundle),
+            quickJS: ResolvedBinary(url: URL(fileURLWithPath: "/app/bin/qjs"), source: .appBundle)
+        )
+
+        // Legacy settings JSON without archival key defaults cleanly to all disabled.
+        let legacySettings = try JSONDecoder().decode(AppSettings.self, from: Data("{}".utf8))
+        #expect(legacySettings.archival == ArchivalSettings())
+        #expect(legacySettings.archival.hasAnyEnabled == false)
+
+        let archivalSettings = AppSettings(
+            archival: ArchivalSettings(saveDescription: true, saveInfoJSON: true, saveThumbnail: true)
+        )
+        let roundTripped = try JSONDecoder().decode(AppSettings.self, from: try JSONEncoder().encode(archivalSettings))
+        #expect(roundTripped.archival == archivalSettings.archival)
+
+        // Video plan writes flat sidecars without quality tag and skips playlist metafiles.
+        let videoArgs = YtDlpCommandBuilder.buildArchiveArguments(plan: ArchiveExecutionPlan(
+            url: "https://www.youtube.com/watch?v=arch1",
+            preset: .video1080p,
+            isPlaylist: false,
+            outputRoot: URL(fileURLWithPath: "/tmp/Movies"),
+            settings: archivalSettings,
+            toolchain: toolchain
+        ))
+        #expect(videoArgs.contains("--no-write-playlist-metafiles"))
+        #expect(videoArgs.contains("--write-description"))
+        #expect(videoArgs.contains("description:%(uploader,channel|Unknown)s/%(title)s.%(ext)s"))
+        #expect(videoArgs.contains("--write-info-json"))
+        #expect(videoArgs.contains("--clean-info-json"))
+        #expect(videoArgs.contains("infojson:%(uploader,channel|Unknown)s/%(title)s.%(ext)s"))
+        #expect(videoArgs.contains("--write-thumbnail"))
+        #expect(videoArgs.contains("thumbnail:%(uploader,channel|Unknown)s/%(title)s.%(ext)s"))
+        // Main video file remains on the flat path with quality suffix.
+        #expect(videoArgs.contains("%(uploader,channel|Unknown)s/%(title)s [1080p].%(ext)s"))
+
+        // Audio MP3 plan ignores video-only archival extras completely.
+        let audioArgs = YtDlpCommandBuilder.buildArchiveArguments(plan: ArchiveExecutionPlan(
+            url: "https://www.youtube.com/watch?v=arch1",
+            preset: .audioMP3,
+            isPlaylist: false,
+            outputRoot: URL(fileURLWithPath: "/tmp/Music"),
+            settings: archivalSettings,
+            toolchain: toolchain
+        ))
+        #expect(!audioArgs.contains("--write-description"))
+        #expect(!audioArgs.contains("--write-info-json"))
+        #expect(!audioArgs.contains("--write-thumbnail"))
+        #expect(!audioArgs.contains("--no-write-playlist-metafiles"))
+
+        // Coordinator writes archival extras only once across 720p + 1080p sharing the same video output root.
+        let tempDir = try makeTempDir("archival-dedup")
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let appPaths = AppPaths(appSupportDirectory: tempDir.appendingPathComponent("AppSupport", isDirectory: true))
+        let fakeYtDlp = tempDir.appendingPathComponent("bin/yt-dlp")
+        try makeFakeExecutable(at: fakeYtDlp)
+        let videoDir = tempDir.appendingPathComponent("Movies", isDirectory: true)
+        try FileManager.default.createDirectory(at: videoDir, withIntermediateDirectories: true)
+
+        let runner = FakeProcessRunner { request, _ in
+            let is720 = request.arguments.contains("res:720,vcodec:h264,ext:mp4:m4a")
+            let fileURL = videoDir.appendingPathComponent(is720 ? "Demo [720p].mp4" : "Demo [1080p].mp4")
+            try Data("video-bytes".utf8).write(to: fileURL)
+            let payload = #"{"webpage_url":"https://www.youtube.com/watch?v=arch1","filepath":"\#(fileURL.path)","title":"Demo"}"#
+            return ProcessExecutionResult(
+                exitCode: 0,
+                stdout: "YTK_ITEM_START\t\(payload)\nYTK_ITEM_DONE\t\(payload)\n",
+                stderr: ""
+            )
+        }
+
+        let coordinator = ArchiveCoordinator(
+            appPaths: appPaths,
+            binaryResolver: BinaryResolver(
+                appPaths: appPaths,
+                bundleResourceURL: nil,
+                vendorBinDirectory: nil,
+                allowSystemFallback: false
+            ),
+            processRunner: runner
+        )
+        let settings = AppSettings(
+            videoOutputRoot: videoDir.path,
+            archival: ArchivalSettings(saveDescription: true, saveInfoJSON: true, saveThumbnail: false),
+            customYtDlpPath: fakeYtDlp.path
+        )
+        let item = QueueItem(
+            url: "https://www.youtube.com/watch?v=arch1",
+            selection: VariantSelection(includeAudio: false, videoQualities: [.p720, .p1080]),
+            status: .queued
+        )
+
+        let outcome = await coordinator.archiveItem(item, settings: settings, replaceExisting: false) { _, _ in }
+        #expect(outcome.status == .succeeded)
+        let requests = await runner.requests()
+        #expect(requests.count == 2)
+        #expect(requests[0].arguments.contains("--write-description"))
+        #expect(requests[0].arguments.contains("--write-info-json"))
+        #expect(!requests[1].arguments.contains("--write-description"))
+        #expect(!requests[1].arguments.contains("--write-info-json"))
+    }
+
     @Test("Audio MP3 command respects configured MP3 audio quality and defaults to best VBR")
     func audioMP3QualityCommandAndPersistence() throws {
         let toolchain = ResolvedToolchain(

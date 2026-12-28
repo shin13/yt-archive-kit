@@ -480,6 +480,7 @@ public actor ArchiveCoordinator {
         let preloadedHistory = (try? historyStore.readAll()) ?? []
         var variantResults: [ArchiveVariantResult] = []
         var historyRecords: [HistoryRecord] = []
+        var wroteArchivalExtrasForRoots: Set<String> = []
 
         for preset in item.selection.selectedPresets {
             if Task.isCancelled {
@@ -497,6 +498,11 @@ public actor ArchiveCoordinator {
                 continue
             }
 
+            let outputRootPath = settings.outputRoot(for: preset.mode).path
+            let shouldIncludeArchival = preset.mode == .video
+                && settings.archival.hasAnyEnabled
+                && !wroteArchivalExtrasForRoots.contains(outputRootPath)
+
             let variantResult = await runSingleVariant(
                 item: item,
                 preset: preset,
@@ -504,9 +510,13 @@ public actor ArchiveCoordinator {
                 toolchain: toolchain,
                 settings: settings,
                 replaceExisting: replaceExisting,
+                includeArchivalExtras: shouldIncludeArchival,
                 preloadedHistory: preloadedHistory,
                 onProgress: onProgress
             )
+            if shouldIncludeArchival && (variantResult.status == .succeeded || variantResult.status == .partial) {
+                wroteArchivalExtrasForRoots.insert(outputRootPath)
+            }
             variantResults.append(variantResult)
             historyRecords.append(makeHistoryRecord(jobID: jobID, item: item, variant: variantResult))
         }
@@ -532,6 +542,7 @@ public actor ArchiveCoordinator {
         toolchain: ResolvedToolchain,
         settings: AppSettings,
         replaceExisting: Bool,
+        includeArchivalExtras: Bool,
         preloadedHistory: [HistoryRecord],
         onProgress: @escaping @Sendable (UUID, DownloadProgress) -> Void
     ) async -> ArchiveVariantResult {
@@ -577,6 +588,7 @@ public actor ArchiveCoordinator {
             outputRoot: outputRoot,
             archiveIndexFile: archiveFile,
             replaceExisting: replaceExisting,
+            includeArchivalExtras: includeArchivalExtras,
             settings: settings,
             toolchain: toolchain
         )

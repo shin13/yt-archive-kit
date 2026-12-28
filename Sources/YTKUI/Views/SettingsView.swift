@@ -38,7 +38,7 @@ public struct SettingsView: View {
                 .tag(SettingsTab.updates)
                 .tabItem { Label(l10n.tabUpdates, systemImage: "arrow.down.circle") }
         }
-        .frame(width: 600, height: 470)
+        .frame(width: 600, height: 540)
         .preferredColorScheme(state.resolvedColorScheme)
         .onAppear {
             languagesText = state.settings.subtitles.languageSpec
@@ -221,6 +221,22 @@ public struct SettingsView: View {
                             .filter { !$0.isEmpty }
                         state.persistSettings()
                     }
+            }
+
+            Section(l10n.sectionArchivalExtras) {
+                Toggle(l10n.saveDescriptionToggle, isOn: $state.settings.archival.saveDescription)
+                    .onChange(of: state.settings.archival.saveDescription) { state.persistSettings() }
+
+                Toggle(l10n.saveInfoJSONToggle, isOn: $state.settings.archival.saveInfoJSON)
+                    .onChange(of: state.settings.archival.saveInfoJSON) { state.persistSettings() }
+
+                Toggle(l10n.saveThumbnailToggle, isOn: $state.settings.archival.saveThumbnail)
+                    .onChange(of: state.settings.archival.saveThumbnail) { state.persistSettings() }
+
+                Text(l10n.archivalExtrasHint)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .formStyle(.grouped)
