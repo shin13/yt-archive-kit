@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-28
+
 ### Added
 - **Subtitle enhancements** (`Settings → Formats`): optional auto-generated subtitle fallback (`--write-auto-subs`) and a unified 3-way subtitle output selector (`Embed in MP4 only`, `Embed in MP4 + keep .srt`, `Save standalone .srt only`).
 - **Archival extras for video** (`Settings → Formats`): optional saving of video descriptions (`.description`), cleaned metadata (`.info.json` via `--clean-info-json`), and standalone `.jpg` thumbnails alongside video files (keeping the flat directory layout and leaving MP3 audio untouched, with multi-video deduplication).
@@ -43,7 +45,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Initial public release of `yt-archive-kit` (pre-native macOS redesign).
 
-[Unreleased]: https://github.com/shin13/yt-archive-kit/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/shin13/yt-archive-kit/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/shin13/yt-archive-kit/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/shin13/yt-archive-kit/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/shin13/yt-archive-kit/compare/v0.1.0...v1.0.0
 [0.1.0]: https://github.com/shin13/yt-archive-kit/releases/tag/v0.1.0
