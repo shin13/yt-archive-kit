@@ -8,7 +8,7 @@ Native macOS app for archiving YouTube videos, Shorts, playlists, and MP3 audio 
   <img src="docs/images/queue-en.png" alt="YTK main queue window" width="840">
 </p>
 
-## Install (macOS 14+, Apple Silicon)
+## Install & Upgrade (macOS 14+, Apple Silicon)
 
 1. Download `YTK-vX.Y.Z-macos-arm64.zip` from [GitHub Releases](https://github.com/shin13/yt-archive-kit/releases).
 2. Unzip and move `YTK.app` to `/Applications`.
@@ -20,13 +20,15 @@ xattr -dr com.apple.quarantine /Applications/YTK.app
 
 *Or open once, then allow in **System Settings → Privacy & Security → Open Anyway**.*
 
+**Upgrading from an earlier version:** Quit YTK, replace `/Applications/YTK.app` with the new version, and run the `xattr` command above again. Settings, queue, history, and your YouTube login session are stored in `~/Library/Application Support/YTK/` and stay intact.
+
 ## Highlights
 
 - **Self-contained**: Bundles `yt-dlp`, `QuickJS-NG`, and `ffmpeg`/`ffprobe` inside `YTK.app` — no Homebrew or Python needed.
 - **Multi-format per item**: Toggle any mix of `720p`, `1080p`, and `MP3` per link, including vertical 9:16 Shorts.
-- **Clean, QuickTime-ready files**: H.264/AAC `.mp4` with embedded subtitles and `.mp3` (`VBR` / `320k`–`128k`) with cover art and `[1080p]` / `[VBR]` filename tags.
+- **Clean, QuickTime-ready files**: H.264/AAC `.mp4` with subtitle options (embed, keep `.srt`, auto-caption fallback), optional archival metadata sidecars (`.description`, `.info.json`, thumbnail), and `.mp3` (`VBR` / `320k`–`128k`) with cover art and `[1080p]` / `[VBR]` filename tags.
 - **Opt-in YouTube Login**: Isolated in-app sign-in (`Settings → Auth`) with no Keychain or Full Disk Access prompts, plus optional gentle pacing.
-- **In-app `yt-dlp` updates**: One-click SHA-256 verified updates and rollback (`Settings → Updates`).
+- **Built-in update checks**: Check for new `YTK.app` releases and install one-click SHA-256 verified `yt-dlp` updates with rollback (`Settings → Updates`).
 - **Native macOS UX**: English / 繁體中文 UI, Light / Dark / System themes, searchable History, and clean subprocess cleanup.
 
 <p align="center">
