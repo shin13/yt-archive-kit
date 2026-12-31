@@ -26,11 +26,15 @@ public struct MainWindowView: View {
                             .font(.system(size: 14, weight: .medium))
                             .symbolRenderingMode(.hierarchical)
                             .frame(width: 20)
-                        Text(tab == .queue ? l10n.sidebarQueue : l10n.sidebarHistory)
+                        Text(sidebarLabel(for: tab))
                             .font(.system(size: 13.5, weight: .medium))
                         Spacer()
                         if tab == .queue && !state.queue.isEmpty {
                             sidebarCountBadge(count: state.queue.count, highlighted: state.hasActiveDownloads)
+                        } else if tab == .search && !state.searchResults.isEmpty {
+                            sidebarCountBadge(count: state.searchResults.count, highlighted: state.isSearchingYouTube)
+                        } else if tab == .watchlist && !state.watchlist.isEmpty {
+                            sidebarCountBadge(count: state.watchlist.count, highlighted: state.isCheckingWatchlist)
                         } else if tab == .history && !state.history.isEmpty {
                             sidebarCountBadge(count: state.history.count, highlighted: false)
                         }
@@ -58,6 +62,10 @@ public struct MainWindowView: View {
                 switch state.selectedTab {
                 case .queue:
                     QueueView(state: state)
+                case .search:
+                    SearchView(state: state)
+                case .watchlist:
+                    WatchlistView(state: state)
                 case .history:
                     HistoryView(state: state)
                 }
@@ -111,8 +119,12 @@ public struct MainWindowView: View {
                 _ = provider.loadObject(ofClass: URL.self) { url, _ in
                     guard let url else { return }
                     Task { @MainActor in
-                        state.selectedTab = .queue
-                        _ = state.addURLs(from: url.absoluteString)
+                        if state.selectedTab == .watchlist {
+                            _ = state.addWatchlistEntries(from: url.absoluteString)
+                        } else {
+                            state.selectedTab = .queue
+                            _ = state.addURLs(from: url.absoluteString)
+                        }
                     }
                 }
             } else if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
@@ -128,13 +140,26 @@ public struct MainWindowView: View {
                     }
                     guard let text else { return }
                     Task { @MainActor in
-                        state.selectedTab = .queue
-                        _ = state.addURLs(from: text)
+                        if state.selectedTab == .watchlist {
+                            _ = state.addWatchlistEntries(from: text)
+                        } else {
+                            state.selectedTab = .queue
+                            _ = state.addURLs(from: text)
+                        }
                     }
                 }
             }
         }
         return handled
+    }
+
+    private func sidebarLabel(for tab: SidebarTab) -> String {
+        switch tab {
+        case .queue: return l10n.sidebarQueue
+        case .search: return l10n.sidebarSearch
+        case .watchlist: return l10n.sidebarWatchlist
+        case .history: return l10n.sidebarHistory
+        }
     }
 
     private func sidebarCountBadge(count: Int, highlighted: Bool) -> some View {

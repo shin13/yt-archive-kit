@@ -40,6 +40,10 @@ public struct AppPaths: Sendable, Equatable {
         appSupportDirectory.appendingPathComponent("queue.json")
     }
 
+    public var watchlistFile: URL {
+        appSupportDirectory.appendingPathComponent("watchlist.json")
+    }
+
     public var settingsFile: URL {
         appSupportDirectory.appendingPathComponent("settings.json")
     }

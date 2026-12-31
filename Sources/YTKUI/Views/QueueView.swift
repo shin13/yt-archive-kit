@@ -555,7 +555,7 @@ private struct QueueItemRow: View {
     }
 }
 
-private struct RowIconButton: View {
+struct RowIconButton: View {
     let symbol: String
     let help: String
     let tint: Color
@@ -578,7 +578,7 @@ private struct RowIconButton: View {
     }
 }
 
-private struct FormatPillButton: View {
+struct FormatPillButton: View {
     @Environment(\.colorScheme) private var colorScheme
     let label: String
     let isSelected: Bool

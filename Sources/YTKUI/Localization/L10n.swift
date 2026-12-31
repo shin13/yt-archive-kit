@@ -21,6 +21,8 @@ public struct L10n: Sendable {
 
     // MARK: - Sidebar & Window
     public var sidebarQueue: String { t("下載佇列", "Queue") }
+    public var sidebarSearch: String { t("搜尋 YouTube", "Search") }
+    public var sidebarWatchlist: String { t("追蹤清單", "Watchlist") }
     public var sidebarHistory: String { t("歷史紀錄", "History") }
     public var appSubtitle: String { t("影音歸檔工具", "Media Archiver") }
     public var settingsTooltip: String { t("設定 (⌘,)", "Settings (⌘,)") }
@@ -474,4 +476,170 @@ public struct L10n: Sendable {
     }
     public var stopAndQuitButton: String { t("中止下載並結束", "Stop Downloads & Quit") }
     public var keepRunningButton: String { t("繼續執行", "Keep Running") }
+
+    // MARK: - Watchlist
+    public var watchlistPlaceholder: String {
+        t("貼上 YouTube 頻道或播放清單網址（支援多行）…", "Paste YouTube channel or playlist URL(s) (one per line)…")
+    }
+    public var watchlistInputHint: String {
+        t("支援 @頻道、@頻道/shorts、/channel/... 或播放清單；手動點擊檢查更新，不做背景輪詢。",
+          "Supports @channel, @channel/shorts, /channel/..., or playlists. Manual check only — no background polling.")
+    }
+    public var watchlistInvalidURLError: String {
+        t("請貼上有效的 YouTube 頻道或播放清單網址。", "Paste a valid YouTube channel or playlist URL.")
+    }
+    public var watchlistSingleVideoError: String {
+        t("單支影片請直接加入「下載佇列」；追蹤清單僅支援頻道或播放清單。",
+          "Standalone videos belong in Queue. Watchlist accepts channel or playlist URLs.")
+    }
+    public var watchlistDuplicateError: String {
+        t("這些頻道或播放清單已在追蹤清單中。", "All pasted channel(s) or playlist(s) are already in Watchlist.")
+    }
+    public var emptyWatchlistTitle: String { t("追蹤清單是空的", "Your Watchlist is Empty") }
+    public var emptyWatchlistHint: String {
+        t("加入常看的 YouTube 頻道或播放清單，之後按「檢查更新」即可增量抓出尚未歸檔的新影片（預設每次最多 5 支）。",
+          "Add YouTube channels or playlists you follow, then click Check for Updates to enqueue only newly uploaded videos (default limit: 5).")
+    }
+    public var watchlistChannelBadge: String { t("頻道", "Channel") }
+    public var watchlistPlaylistBadge: String { t("播放清單", "Playlist") }
+    public func watchlistLatestLimitLabel(_ count: Int) -> String {
+        t("最新 \(count) 支", "Latest \(count)")
+    }
+    public var watchlistLatestLimitTooltip: String {
+        t("每次檢查更新最多加入佇列的新影片數（1–50）", "Maximum new videos enqueued per check (1–50)")
+    }
+    public var watchlistCheckNowButton: String { t("檢查更新", "Check") }
+    public var watchlistCheckAllButton: String { t("全部檢查更新", "Check All for Updates") }
+    public func watchlistCheckingProgress(completed: Int, total: Int) -> String {
+        t("正在檢查更新（\(completed)/\(total)）…", "Checking updates (\(completed)/\(total))…")
+    }
+    public var watchlistCheckingSingle: String { t("正在檢查更新…", "Checking for updates…") }
+    public var watchlistMarkExistingButton: String { t("標記舊片已歸檔", "Mark Existing Archived") }
+    public var watchlistMarkExistingTooltip: String {
+        t("將此來源目前的既有影片標記為已歸檔，不加入佇列，之後只抓新上傳影片。",
+          "Snapshot current videos as already archived without downloading, so future checks only pick up new uploads.")
+    }
+    public var watchlistMarkExistingConfirmTitle: String { t("將既有影片標記為已歸檔？", "Mark Existing Videos as Archived?") }
+    public func watchlistMarkExistingConfirmMessage(title: String) -> String {
+        t("這會把「\(title)」目前最新的既有影片標記為已看過且不加入下載佇列，之後按「檢查更新」只會抓出新上傳的影片。",
+          "This records the current videos in \"\(title)\" as already archived without enqueuing them. Future checks will only add newly uploaded videos.")
+    }
+    public var watchlistMarkExistingConfirmAction: String { t("標記為已歸檔", "Mark as Archived") }
+    public var watchlistNeverChecked: String { t("尚未檢查", "Never checked") }
+    public func watchlistLastChecked(_ timestamp: String) -> String {
+        t("上次檢查：\(timestamp)", "Last checked: \(timestamp)")
+    }
+    public func watchlistTrackedCount(_ count: Int) -> String {
+        t("已略過 \(count) 支", "\(count) skipped")
+    }
+    public var watchlistResetSkippedButton: String { t("重設", "Reset") }
+    public var watchlistResetSkippedTooltip: String {
+        t("清除已略過紀錄，之後按「檢查更新」即可重新把還沒下載的影片加入佇列。",
+          "Clear skipped markers so undownloaded videos can be queued on the next check.")
+    }
+    public var watchlistResetConfirmTitle: String { t("清除已略過紀錄？", "Clear Skipped Markers?") }
+    public func watchlistResetConfirmMessage(title: String, count: Int) -> String {
+        t("這會清除「\(title)」的 \(count) 筆已略過標記，下次按「檢查更新」時尚未下載的影片將可重新加入佇列。",
+          "This clears \(count) skipped marker(s) for \"\(title)\". Undownloaded videos will be eligible on the next check.")
+    }
+    public var watchlistResetConfirmAction: String { t("確認清除", "Clear Markers") }
+    public var watchlistUpToDate: String { t("已是最新（無新影片）", "Up to date (0 new)") }
+    public func watchlistAddedCount(_ count: Int) -> String {
+        t("已加入 \(count) 支新影片至佇列", "Added \(count) new video(s) to Queue")
+    }
+    public func watchlistAddedAndCapped(added: Int, remaining: Int) -> String {
+        t("已加入 \(added) 支新影片至佇列（另有 \(remaining) 支待下次檢查）",
+          "Added \(added) new video(s) to Queue (\(remaining) more deferred by limit)")
+    }
+    public func watchlistBaselineMarked(_ count: Int) -> String {
+        t("已將 \(count) 支既有影片標記為已歸檔", "Marked \(count) existing video(s) as archived")
+    }
+    public func watchlistNoticeAdded(count: Int) -> String {
+        t("已將 \(count) 支新影片加入下載佇列。", "Added \(count) new video(s) to Queue.")
+    }
+    public func watchlistNoticeBaseline(count: Int, title: String) -> String {
+        t("已將「\(title)」的 \(count) 支既有影片標記為已歸檔。", "Marked \(count) existing video(s) in \"\(title)\" as archived.")
+    }
+    public var watchlistNoticeAllUpToDate: String {
+        t("檢查完成：所有追蹤來源皆為最新，沒有新影片。", "Check complete: all watchlist sources are up to date.")
+    }
+    public func watchlistNoticeBatchWithErrors(added: Int, failed: Int) -> String {
+        if added > 0 {
+            return t("已加入 \(added) 支新影片，但有 \(failed) 個來源檢查失敗（請見下方卡片）。",
+                     "Added \(added) new video(s), but \(failed) source(s) failed to check (see cards below).")
+        }
+        return t("有 \(failed) 個來源檢查失敗，請查看下方卡片錯誤訊息。",
+                 "\(failed) source(s) failed to check. See card error details below.")
+    }
+    public var viewQueueButton: String { t("前往下載佇列", "View Queue") }
+    public func watchlistCountSummary(_ count: Int) -> String {
+        t("追蹤中：\(count) 個來源", "\(count) tracked source(s)")
+    }
+    public var cancelChecksButton: String { t("停止檢查", "Stop") }
+    public var openInBrowserTooltip: String { t("在瀏覽器開啟", "Open in Browser") }
+
+    // MARK: - In-App YouTube Search
+    public var searchPlaceholder: String {
+        t("輸入關鍵字、頻道名稱或歌名搜尋 YouTube…", "Search YouTube by keyword, channel, or song…")
+    }
+    public var searchInputHint: String {
+        t("透過內建 yt-dlp 本地搜尋 YouTube，無需 API Key；可直接加入下載佇列或追蹤頻道。",
+          "Searches YouTube locally via bundled yt-dlp — no API key needed. Add results directly to Queue or Watchlist.")
+    }
+    public var searchButton: String { t("搜尋", "Search") }
+    public var searchStopButton: String { t("停止", "Stop") }
+    public var clearSearchTooltip: String { t("清除搜尋關鍵字與結果", "Clear search query and results") }
+    public var resetSearchButton: String { t("清除搜尋", "Clear Search") }
+    public var searchingStatus: String { t("正在搜尋 YouTube…", "Searching YouTube…") }
+    public func searchResultLimitOption(_ count: Int) -> String {
+        t("\(count) 筆", "\(count) results")
+    }
+    public var emptySearchTitle: String { t("直接搜尋 YouTube", "Search YouTube Directly") }
+    public var emptySearchHint: String {
+        t("輸入關鍵字即可找到影片並一鍵加入「下載佇列」，或把創作者頻道直接加入「追蹤清單」。",
+          "Enter a keyword to find videos and add them straight to Queue, or follow their channel in Watchlist.")
+    }
+    public func noSearchResultsTitle(_ query: String) -> String {
+        t("找不到「\(query)」的搜尋結果", "No results found for \"\(query)\"")
+    }
+    public func searchResultSummary(count: Int, query: String) -> String {
+        t("「\(query)」共找到 \(count) 筆結果", "\(count) result(s) for \"\(query)\"")
+    }
+    public var addToQueueButton: String { t("加入佇列", "Queue") }
+    public var inQueueBadge: String { t("已在佇列", "In Queue") }
+    public var followChannelButton: String { t("追蹤頻道", "Watchlist") }
+    public var inWatchlistBadge: String { t("已追蹤", "Tracked") }
+    public func searchAddedToQueueNotice(_ title: String) -> String {
+        t("已加入下載佇列：\(title)", "Added to Queue: \(title)")
+    }
+    public func searchAddedToWatchlistNotice(_ channel: String) -> String {
+        t("已加入追蹤清單：\(channel)", "Added channel to Watchlist: \(channel)")
+    }
+    public var viewWatchlistButton: String { t("前往追蹤清單", "View Watchlist") }
+    public var liveBadge: String { t("直播", "LIVE") }
+    public var liveStreamNotQueueableTooltip: String {
+        t("進行中的直播無法直接歸檔，請等直播結束後再下載。", "Active live streams cannot be archived yet. Wait until the stream ends.")
+    }
+    public func searchViewsCount(_ count: Int) -> String {
+        if language == .zhHant {
+            if count >= 100_000_000 {
+                return String(format: "%.1f 億次觀看", Double(count) / 100_000_000.0)
+            }
+            if count >= 10_000 {
+                return String(format: "%.1f 萬次觀看", Double(count) / 10_000.0)
+            }
+            return "\(count) 次觀看"
+        } else {
+            if count >= 1_000_000_000 {
+                return String(format: "%.1fB views", Double(count) / 1_000_000_000.0)
+            }
+            if count >= 1_000_000 {
+                return String(format: "%.1fM views", Double(count) / 1_000_000.0)
+            }
+            if count >= 1_000 {
+                return String(format: "%.1fK views", Double(count) / 1_000.0)
+            }
+            return "\(count) views"
+        }
+    }
 }

@@ -8,8 +8,10 @@ import SwiftUI
 import UserNotifications
 import YTKCore
 
-public enum SidebarTab: String, CaseIterable, Identifiable {
+public enum SidebarTab: String, CaseIterable, Identifiable, Sendable {
     case queue = "Queue"
+    case search = "Search"
+    case watchlist = "Watchlist"
     case history = "History"
 
     public var id: String { rawValue }
@@ -17,8 +19,32 @@ public enum SidebarTab: String, CaseIterable, Identifiable {
     public var symbolName: String {
         switch self {
         case .queue: return "tray.and.arrow.down"
+        case .search: return "magnifyingglass"
+        case .watchlist: return "play.square.stack"
         case .history: return "clock.arrow.circlepath"
         }
+    }
+}
+
+public struct SearchNotice: Equatable, Sendable {
+    public let message: String
+    public let destinationTab: SidebarTab?
+
+    public init(message: String, destinationTab: SidebarTab? = nil) {
+        self.message = message
+        self.destinationTab = destinationTab
+    }
+}
+
+public struct WatchlistNotice: Equatable, Sendable {
+    public let message: String
+    public let addedToQueueCount: Int
+    public let isWarning: Bool
+
+    public init(message: String, addedToQueueCount: Int = 0, isWarning: Bool = false) {
+        self.message = message
+        self.addedToQueueCount = addedToQueueCount
+        self.isWarning = isWarning
     }
 }
 
@@ -42,6 +68,20 @@ public final class AppState {
     public var selectedSettingsTab: SettingsTab = .general
     public var urlInput: String = ""
     public var queue: [QueueItem] = []
+    public var searchQuery: String = ""
+    public var searchResultLimit: Int = YouTubeSearchService.defaultLimit
+    public var searchResults: [YouTubeSearchResult] = []
+    public var lastSearchQuery: String?
+    public var isSearchingYouTube: Bool = false
+    public var searchErrorCode: String?
+    public var searchErrorMessage: String?
+    public var searchNotice: SearchNotice?
+    public var watchlistURLInput: String = ""
+    public var watchlist: [WatchlistEntry] = []
+    public var checkingWatchlistEntryIDs: Set<UUID> = []
+    public var watchlistBatchCompleted: Int = 0
+    public var watchlistBatchTotal: Int = 0
+    public var watchlistNotice: WatchlistNotice?
     public var history: [HistoryRecord] = []
     public var existingPathByRecordID: [UUID: String] = [:]
     public var settings: AppSettings
@@ -74,13 +114,19 @@ public final class AppState {
     private let appPaths: AppPaths
     private let settingsStore: SettingsStore
     private let queueStore: QueueStore
+    private let watchlistStore: WatchlistStore
     private let historyStore: HistoryStore
     private let binaryResolver: BinaryResolver
     private let updater: YtDlpUpdater
     private let appUpdateChecker: AppUpdateChecker
     private let coordinator: ArchiveCoordinator
+    private let watchlistService: WatchlistService
+    private let searchService: YouTubeSearchService
     private var inspectTasks: [UUID: TrackedInspectTask] = [:]
     private var archiveTasks: [UUID: Task<Void, Never>] = [:]
+    private var watchlistTasks: [UUID: TrackedInspectTask] = [:]
+    private var watchlistBatchTask: TrackedInspectTask?
+    private var searchTask: TrackedInspectTask?
     private var versionRefreshTask: Task<Void, Never>?
     private var historyLoadTask: Task<Void, Never>?
     private var isPreflighting = false
@@ -96,6 +142,7 @@ public final class AppState {
         self.appPaths = appPaths
         self.settingsStore = SettingsStore(fileURL: appPaths.settingsFile)
         self.queueStore = QueueStore(fileURL: appPaths.queueFile)
+        self.watchlistStore = WatchlistStore(fileURL: appPaths.watchlistFile)
         self.historyStore = HistoryStore(fileURL: appPaths.historyFile)
 
         let resolvedSettings = settingsStore.load()
@@ -113,7 +160,19 @@ public final class AppState {
             processRunner: processRunner,
             historyStore: historyStore
         )
+        self.watchlistService = WatchlistService(
+            appPaths: appPaths,
+            binaryResolver: resolver,
+            processRunner: processRunner,
+            historyStore: historyStore
+        )
+        self.searchService = YouTubeSearchService(
+            appPaths: appPaths,
+            binaryResolver: resolver,
+            processRunner: processRunner
+        )
         self.queue = queueStore.load()
+        self.watchlist = watchlistStore.load()
         self.hasSavedYouTubeSession = FileManager.default.fileExists(atPath: appPaths.sessionCookiesFile.path)
         self.reloadHistory()
 
@@ -159,8 +218,26 @@ public final class AppState {
         activeDownloadCount > 0
     }
 
+    public var isWatchlistBatchRunning: Bool {
+        watchlistBatchTask != nil
+    }
+
+    public var isCheckingWatchlist: Bool {
+        !checkingWatchlistEntryIDs.isEmpty || watchlistBatchTask != nil
+    }
+
+    public func isWatchlistEntryLocked(_ entryID: UUID) -> Bool {
+        isWatchlistBatchRunning || checkingWatchlistEntryIDs.contains(entryID)
+    }
+
     public var hasAnyActiveProcess: Bool {
-        hasActiveDownloads || !inspectTasks.isEmpty || isTestingAuth || isInstallingUpdate
+        hasActiveDownloads
+            || !inspectTasks.isEmpty
+            || isCheckingWatchlist
+            || !watchlistTasks.isEmpty
+            || isSearchingYouTube
+            || isTestingAuth
+            || isInstallingUpdate
     }
 
     /// Exclude `.skipped` from batch Archive All so choosing Skip Archived doesn't re-trigger Replace prompts.
@@ -531,6 +608,8 @@ public final class AppState {
         if mutated {
             saveQueue()
         }
+        cancelWatchlistChecks()
+        cancelYouTubeSearch()
         Task { await coordinator.cancelAll() }
     }
 
@@ -854,6 +933,508 @@ public final class AppState {
 
     private func saveQueue() {
         try? queueStore.save(queue)
+    }
+
+    private func saveWatchlist() {
+        try? watchlistStore.save(watchlist)
+    }
+
+    // MARK: - Watchlist Actions
+
+    @discardableResult
+    public func addWatchlistEntries(from rawText: String) -> Int {
+        let lines = rawText
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        guard !lines.isEmpty else {
+            bannerError = l10n.watchlistInvalidURLError
+            return 0
+        }
+
+        var existingIdentities = Set(watchlist.map { WatchlistURLNormalizer.canonicalIdentity(for: $0.url) })
+        var addedEntries: [WatchlistEntry] = []
+        var sawSingleVideoError = false
+        var sawDuplicate = false
+
+        for line in lines {
+            switch WatchlistURLNormalizer.normalize(line) {
+            case .success(let target):
+                if !existingIdentities.insert(target.canonicalIdentity).inserted {
+                    sawDuplicate = true
+                    continue
+                }
+                let entry = WatchlistEntry(
+                    url: target.url,
+                    sourceKind: target.sourceKind,
+                    selection: settings.defaultSelection,
+                    latestLimit: WatchlistEntry.defaultLatestLimit
+                )
+                watchlist.insert(entry, at: 0)
+                addedEntries.append(entry)
+            case .failure(.singleVideoNotSupported):
+                sawSingleVideoError = true
+            case .failure(.invalidURL):
+                break
+            }
+        }
+
+        if !addedEntries.isEmpty {
+            bannerError = nil
+            watchlistNotice = nil
+            saveWatchlist()
+            for entry in addedEntries {
+                refreshWatchlistMetadata(entryID: entry.id)
+            }
+            return addedEntries.count
+        }
+
+        if sawDuplicate {
+            bannerError = l10n.watchlistDuplicateError
+        } else if sawSingleVideoError {
+            bannerError = l10n.watchlistSingleVideoError
+        } else {
+            bannerError = l10n.watchlistInvalidURLError
+        }
+        return 0
+    }
+
+    public func submitWatchlistURLInput() {
+        let added = addWatchlistEntries(from: watchlistURLInput)
+        if added > 0 || bannerError == l10n.watchlistDuplicateError {
+            watchlistURLInput = ""
+        }
+    }
+
+    public func pasteWatchlistFromClipboard() {
+        guard let text = NSPasteboard.general.string(forType: .string) else { return }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        if trimmed.contains("\n") {
+            _ = addWatchlistEntries(from: trimmed)
+        } else {
+            watchlistURLInput = trimmed
+        }
+    }
+
+    public func removeWatchlistEntry(entryID: UUID) {
+        guard !isWatchlistBatchRunning else { return }
+        watchlistTasks.removeValue(forKey: entryID)?.task.cancel()
+        checkingWatchlistEntryIDs.remove(entryID)
+        watchlist.removeAll { $0.id == entryID }
+        saveWatchlist()
+    }
+
+    public func toggleWatchlistVideoQuality(entryID: UUID, quality: VideoQuality) {
+        guard let idx = watchlist.firstIndex(where: { $0.id == entryID }),
+              !isWatchlistEntryLocked(entryID)
+        else { return }
+        watchlist[idx].selection.toggleVideoQuality(quality)
+        saveWatchlist()
+    }
+
+    public func toggleWatchlistAudio(entryID: UUID) {
+        guard let idx = watchlist.firstIndex(where: { $0.id == entryID }),
+              !isWatchlistEntryLocked(entryID)
+        else { return }
+        watchlist[idx].selection.toggleAudio()
+        saveWatchlist()
+    }
+
+    public func setWatchlistLatestLimit(entryID: UUID, limit: Int) {
+        guard let idx = watchlist.firstIndex(where: { $0.id == entryID }),
+              !isWatchlistEntryLocked(entryID)
+        else { return }
+        watchlist[idx].latestLimit = WatchlistEntry.clampLatestLimit(limit)
+        saveWatchlist()
+    }
+
+    public func clearWatchlistKnownVideos(entryID: UUID) {
+        guard let idx = watchlist.firstIndex(where: { $0.id == entryID }),
+              !isWatchlistEntryLocked(entryID)
+        else { return }
+        watchlist[idx].knownVideoIDs = []
+        watchlist[idx].lastSyncSummary = nil
+        saveWatchlist()
+        watchlistNotice = nil
+    }
+
+    public func checkWatchlistEntry(entryID: UUID) {
+        guard !isWatchlistEntryLocked(entryID),
+              let entry = watchlist.first(where: { $0.id == entryID })
+        else { return }
+
+        let currentSettings = settings
+        let activeQueueIdentities = currentActiveQueueIdentities()
+        let token = UUID()
+        checkingWatchlistEntryIDs.insert(entryID)
+        bannerError = nil
+
+        watchlistTasks[entryID]?.task.cancel()
+        let task = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                if self.watchlistTasks[entryID]?.token == token {
+                    self.checkingWatchlistEntryIDs.remove(entryID)
+                    self.watchlistTasks[entryID] = nil
+                }
+            }
+            if Task.isCancelled { return }
+
+            let result = await self.watchlistService.checkForUpdates(
+                entry: entry,
+                settings: currentSettings,
+                activeQueueIdentities: activeQueueIdentities
+            )
+            guard !Task.isCancelled, self.watchlistTasks[entryID]?.token == token else { return }
+
+            let addedCount = self.applyWatchlistSyncResult(result)
+            if result.ok {
+                if addedCount > 0 {
+                    self.watchlistNotice = WatchlistNotice(
+                        message: self.l10n.watchlistNoticeAdded(count: addedCount),
+                        addedToQueueCount: addedCount
+                    )
+                } else {
+                    self.watchlistNotice = WatchlistNotice(
+                        message: "\(result.updatedEntry.displayTitle): \(self.l10n.watchlistUpToDate)",
+                        addedToQueueCount: 0
+                    )
+                }
+            }
+        }
+        watchlistTasks[entryID] = TrackedInspectTask(token: token, task: task)
+    }
+
+    public func markWatchlistExistingAsArchived(entryID: UUID) {
+        guard !isWatchlistEntryLocked(entryID),
+              let entry = watchlist.first(where: { $0.id == entryID })
+        else { return }
+
+        let currentSettings = settings
+        let token = UUID()
+        checkingWatchlistEntryIDs.insert(entryID)
+        bannerError = nil
+
+        watchlistTasks[entryID]?.task.cancel()
+        let task = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                if self.watchlistTasks[entryID]?.token == token {
+                    self.checkingWatchlistEntryIDs.remove(entryID)
+                    self.watchlistTasks[entryID] = nil
+                }
+            }
+            if Task.isCancelled { return }
+
+            let result = await self.watchlistService.markExistingAsArchived(
+                entry: entry,
+                settings: currentSettings
+            )
+            guard !Task.isCancelled, self.watchlistTasks[entryID]?.token == token else { return }
+
+            _ = self.applyWatchlistSyncResult(result)
+            if result.ok {
+                let markedCount = result.updatedEntry.lastSyncSummary?.skippedCount ?? 0
+                self.watchlistNotice = WatchlistNotice(
+                    message: self.l10n.watchlistNoticeBaseline(
+                        count: markedCount,
+                        title: result.updatedEntry.displayTitle
+                    ),
+                    addedToQueueCount: 0
+                )
+            }
+        }
+        watchlistTasks[entryID] = TrackedInspectTask(token: token, task: task)
+    }
+
+    public func checkAllWatchlistEntries() {
+        guard watchlistBatchTask == nil, !watchlist.isEmpty else { return }
+
+        // Cancel any lingering per-row tasks before taking the batch lock.
+        for tracked in watchlistTasks.values {
+            tracked.task.cancel()
+        }
+        watchlistTasks.removeAll()
+        checkingWatchlistEntryIDs.removeAll()
+
+        let targetIDs = watchlist.map(\.id)
+        let currentSettings = settings
+        let token = UUID()
+        let store = historyStore
+        watchlistBatchCompleted = 0
+        watchlistBatchTotal = targetIDs.count
+        bannerError = nil
+        watchlistNotice = nil
+
+        let task = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                if self.watchlistBatchTask?.token == token {
+                    self.watchlistBatchTask = nil
+                    self.watchlistBatchCompleted = 0
+                    self.watchlistBatchTotal = 0
+                    self.checkingWatchlistEntryIDs.removeAll()
+                }
+            }
+
+            // Read history.jsonl once for the entire batch instead of once per tracked source.
+            let preloadedHistory: [HistoryRecord] = await Task.detached(priority: .utility) {
+                (try? store.readAll()) ?? []
+            }.value
+            guard !Task.isCancelled, self.watchlistBatchTask?.token == token else { return }
+
+            var totalAdded = 0
+            var failedCount = 0
+            for (index, entryID) in targetIDs.enumerated() {
+                if Task.isCancelled || self.watchlistBatchTask?.token != token { break }
+                guard let entry = self.watchlist.first(where: { $0.id == entryID }) else {
+                    self.watchlistBatchCompleted = index + 1
+                    continue
+                }
+
+                // Space out multi-source checks gently when Account Protection Pacing is enabled.
+                if index > 0 && currentSettings.gentlePacingEnabled {
+                    try? await Task.sleep(for: .seconds(1))
+                    if Task.isCancelled || self.watchlistBatchTask?.token != token { break }
+                }
+
+                self.checkingWatchlistEntryIDs.insert(entryID)
+                let result = await self.watchlistService.checkForUpdates(
+                    entry: entry,
+                    settings: currentSettings,
+                    activeQueueIdentities: self.currentActiveQueueIdentities(),
+                    preloadedHistory: preloadedHistory
+                )
+                self.checkingWatchlistEntryIDs.remove(entryID)
+
+                if Task.isCancelled || self.watchlistBatchTask?.token != token { break }
+                let added = self.applyWatchlistSyncResult(result)
+                totalAdded += added
+                if !result.ok {
+                    failedCount += 1
+                }
+                self.watchlistBatchCompleted = index + 1
+            }
+
+            if !Task.isCancelled && self.watchlistBatchTask?.token == token {
+                if failedCount > 0 {
+                    self.watchlistNotice = WatchlistNotice(
+                        message: self.l10n.watchlistNoticeBatchWithErrors(added: totalAdded, failed: failedCount),
+                        addedToQueueCount: totalAdded,
+                        isWarning: totalAdded == 0
+                    )
+                } else if totalAdded > 0 {
+                    self.watchlistNotice = WatchlistNotice(
+                        message: self.l10n.watchlistNoticeAdded(count: totalAdded),
+                        addedToQueueCount: totalAdded
+                    )
+                } else {
+                    self.watchlistNotice = WatchlistNotice(
+                        message: self.l10n.watchlistNoticeAllUpToDate,
+                        addedToQueueCount: 0
+                    )
+                }
+            }
+        }
+        watchlistBatchTask = TrackedInspectTask(token: token, task: task)
+    }
+
+    public func cancelWatchlistChecks() {
+        watchlistBatchTask?.task.cancel()
+        watchlistBatchTask = nil
+        watchlistBatchCompleted = 0
+        watchlistBatchTotal = 0
+        for tracked in watchlistTasks.values {
+            tracked.task.cancel()
+        }
+        watchlistTasks.removeAll()
+        checkingWatchlistEntryIDs.removeAll()
+    }
+
+    public func openWatchlistURL(_ urlString: String) {
+        guard URLParser.isValidHTTPURL(urlString), let url = URL(string: urlString) else { return }
+        NSWorkspace.shared.open(url)
+    }
+
+    // MARK: - In-App YouTube Search Actions
+
+    public func performYouTubeSearch() {
+        let trimmed = YtDlpCommandBuilder.sanitizeSearchQuery(searchQuery)
+        guard !trimmed.isEmpty else { return }
+
+        let limit = searchResultLimit
+        let currentSettings = settings
+        let token = UUID()
+        searchTask?.task.cancel()
+        isSearchingYouTube = true
+        searchErrorCode = nil
+        searchErrorMessage = nil
+        searchNotice = nil
+
+        let task = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                if self.searchTask?.token == token {
+                    self.isSearchingYouTube = false
+                    self.searchTask = nil
+                }
+            }
+            if Task.isCancelled { return }
+
+            do {
+                let response = try await self.searchService.search(
+                    query: trimmed,
+                    limit: limit,
+                    settings: currentSettings
+                )
+                guard !Task.isCancelled, self.searchTask?.token == token else { return }
+                self.lastSearchQuery = response.query
+                self.searchResults = response.results
+            } catch let error as YouTubeSearchError {
+                guard !Task.isCancelled, self.searchTask?.token == token, error != .cancelled else { return }
+                self.searchErrorCode = error.errorCode
+                self.searchErrorMessage = error.errorDescription
+            } catch {
+                guard !Task.isCancelled, self.searchTask?.token == token else { return }
+                self.searchErrorCode = "search_failed"
+                self.searchErrorMessage = error.localizedDescription
+            }
+        }
+        searchTask = TrackedInspectTask(token: token, task: task)
+    }
+
+    public var canResetYouTubeSearch: Bool {
+        !searchQuery.isEmpty
+            || !searchResults.isEmpty
+            || lastSearchQuery != nil
+            || searchErrorMessage != nil
+            || searchNotice != nil
+            || isSearchingYouTube
+    }
+
+    public func cancelYouTubeSearch() {
+        searchTask?.task.cancel()
+        searchTask = nil
+        isSearchingYouTube = false
+    }
+
+    public func resetYouTubeSearch() {
+        cancelYouTubeSearch()
+        searchQuery = ""
+        searchResults = []
+        lastSearchQuery = nil
+        searchErrorCode = nil
+        searchErrorMessage = nil
+        searchNotice = nil
+    }
+
+    public func isSearchResultInQueue(_ result: YouTubeSearchResult) -> Bool {
+        queue.contains {
+            !$0.status.isTerminal && URLParser.canonicalIdentity(for: $0.url) == result.canonicalIdentity
+        }
+    }
+
+    public func isSearchResultChannelInWatchlist(_ result: YouTubeSearchResult) -> Bool {
+        guard let channelIdentity = result.channelCanonicalIdentity else { return false }
+        return watchlist.contains { WatchlistURLNormalizer.canonicalIdentity(for: $0.url) == channelIdentity }
+    }
+
+    public func addSearchResultToQueue(_ result: YouTubeSearchResult) {
+        guard !result.isLive, !isSearchResultInQueue(result) else { return }
+        let item = result.toQueueItem(selection: settings.defaultSelection)
+        queue.append(item)
+        saveQueue()
+        searchNotice = SearchNotice(
+            message: l10n.searchAddedToQueueNotice(result.title),
+            destinationTab: .queue
+        )
+    }
+
+    public func addSearchResultChannelToWatchlist(_ result: YouTubeSearchResult) {
+        guard let channelURL = result.channelURL,
+              !isSearchResultChannelInWatchlist(result)
+        else { return }
+        let entry = WatchlistEntry(
+            url: channelURL,
+            title: result.channel,
+            channel: result.channel,
+            sourceKind: .channel,
+            selection: settings.defaultSelection,
+            latestLimit: WatchlistEntry.defaultLatestLimit
+        )
+        watchlist.insert(entry, at: 0)
+        saveWatchlist()
+        searchNotice = SearchNotice(
+            message: l10n.searchAddedToWatchlistNotice(result.channel),
+            destinationTab: .watchlist
+        )
+    }
+
+    private func refreshWatchlistMetadata(entryID: UUID) {
+        guard !isWatchlistBatchRunning,
+              let entry = watchlist.first(where: { $0.id == entryID })
+        else { return }
+        let currentSettings = settings
+        let token = UUID()
+        watchlistTasks[entryID]?.task.cancel()
+        let task = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                if self.watchlistTasks[entryID]?.token == token {
+                    self.watchlistTasks[entryID] = nil
+                }
+            }
+            let refreshed = await self.watchlistService.refreshMetadata(for: entry, settings: currentSettings)
+            guard !Task.isCancelled, self.watchlistTasks[entryID]?.token == token else { return }
+            if let idx = self.watchlist.firstIndex(where: { $0.id == entryID }) {
+                self.watchlist[idx].title = refreshed.title
+                self.watchlist[idx].channel = refreshed.channel
+                self.watchlist[idx].sourceKind = refreshed.sourceKind
+                self.saveWatchlist()
+            }
+        }
+        watchlistTasks[entryID] = TrackedInspectTask(token: token, task: task)
+    }
+
+    private func currentActiveQueueIdentities() -> Set<String> {
+        Set(
+            queue
+                .filter { !$0.status.isTerminal }
+                .map { URLParser.canonicalIdentity(for: $0.url) }
+        )
+    }
+
+    private func applyWatchlistSyncResult(_ result: WatchlistSyncResult) -> Int {
+        if let idx = watchlist.firstIndex(where: { $0.id == result.updatedEntry.id }) {
+            // Preserve live user edits and merge baseline markers rather than overwriting with stale snapshots.
+            var merged = result.updatedEntry
+            merged.selection = watchlist[idx].selection
+            merged.latestLimit = watchlist[idx].latestLimit
+            if result.updatedEntry.lastSyncSummary?.action == .markedBaseline {
+                merged.knownVideoIDs = WatchlistEntry.dedupeAndCapKnownIDs(
+                    result.updatedEntry.knownVideoIDs + watchlist[idx].knownVideoIDs
+                )
+            } else {
+                merged.knownVideoIDs = watchlist[idx].knownVideoIDs
+            }
+            watchlist[idx] = merged
+            saveWatchlist()
+        }
+
+        guard !result.newQueueItems.isEmpty else { return 0 }
+        var activeIdentities = currentActiveQueueIdentities()
+        var added = 0
+        for item in result.newQueueItems {
+            let identity = URLParser.canonicalIdentity(for: item.url)
+            guard activeIdentities.insert(identity).inserted else { continue }
+            queue.append(item)
+            added += 1
+        }
+        if added > 0 {
+            saveQueue()
+        }
+        return added
     }
 
     private func abbreviateHomePath(_ path: String) -> String {

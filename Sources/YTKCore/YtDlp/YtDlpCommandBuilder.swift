@@ -66,6 +66,66 @@ public enum YtDlpCommandBuilder {
         return args
     }
 
+    public static func buildWatchlistFetchArguments(
+        url: String,
+        maxItems: Int,
+        auth: AuthSettings = AuthSettings(),
+        toolchain: ResolvedToolchain? = nil,
+        appPaths: AppPaths = .live
+    ) -> [String] {
+        let clampedMax = min(max(maxItems, 1), 200)
+        var args = [
+            "--ignore-config",
+            "--no-color",
+            "--dump-single-json",
+            "--flat-playlist",
+            "--no-download",
+            "--no-warnings",
+            "--no-progress",
+            "--playlist-end", String(clampedMax),
+        ]
+        if let qjs = toolchain?.quickJS {
+            args.append(contentsOf: ["--js-runtimes", "quickjs:\(qjs.url.path)"])
+        }
+        args.append(contentsOf: auth.ytDlpArguments(appPaths: appPaths, targetURL: url))
+        args.append("--")
+        args.append(url)
+        return args
+    }
+
+    public static func sanitizeSearchQuery(_ rawQuery: String) -> String {
+        let collapsed = rawQuery
+            .components(separatedBy: .whitespacesAndNewlines)
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        return collapsed
+    }
+
+    public static func buildYouTubeSearchArguments(
+        query: String,
+        limit: Int = 10,
+        toolchain: ResolvedToolchain? = nil
+    ) -> [String] {
+        let clampedLimit = min(max(limit, 1), 25)
+        let sanitized = sanitizeSearchQuery(query)
+        var args = [
+            "--ignore-config",
+            "--no-color",
+            "--dump-single-json",
+            "--flat-playlist",
+            "--no-download",
+            "--no-warnings",
+            "--no-progress",
+        ]
+        if let qjs = toolchain?.quickJS {
+            args.append(contentsOf: ["--js-runtimes", "quickjs:\(qjs.url.path)"])
+        }
+        // Intentionally omit user auth cookies on public ytsearch queries to avoid unnecessary 429/account-risk exposure.
+        args.append("--")
+        args.append("ytsearch\(clampedLimit):\(sanitized)")
+        return args
+    }
+
     public static func buildArchiveArguments(
         plan: ArchiveExecutionPlan,
         appPaths: AppPaths = .live

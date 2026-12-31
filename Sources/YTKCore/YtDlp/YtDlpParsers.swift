@@ -3,6 +3,54 @@
 
 import Foundation
 
+public enum YtDlpJSONExtractor {
+    /// Extract the top-level JSON dictionary from yt-dlp stdout while tolerating leading warnings or pretty-printed JSON.
+    public static func extractTopLevelObject(from stdout: String) -> [String: Any]? {
+        let trimmed = stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.hasPrefix("{"),
+           let data = trimmed.data(using: .utf8),
+           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        {
+            return obj
+        }
+
+        var fallbackLineObj: [String: Any]?
+        for rawLine in stdout.components(separatedBy: .newlines).reversed() {
+            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard line.hasPrefix("{"),
+                  let data = line.data(using: .utf8),
+                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            else { continue }
+            if obj["entries"] != nil || obj["_type"] != nil {
+                return obj
+            }
+            if fallbackLineObj == nil {
+                fallbackLineObj = obj
+            }
+        }
+        if let fallbackLineObj {
+            return fallbackLineObj
+        }
+
+        if let jsonStart = trimmed.firstIndex(of: "{"),
+           let data = String(trimmed[jsonStart...]).data(using: .utf8),
+           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        {
+            return obj
+        }
+        return nil
+    }
+
+    public static func isLikelyYouTubeID(_ candidate: String) -> Bool {
+        guard candidate.count >= 6, candidate.count <= 36, !candidate.contains("/"), !candidate.contains(" ") else {
+            return false
+        }
+        return candidate.allSatisfy { ch in
+            ch.isASCII && (ch.isLetter || ch.isNumber || ch == "_" || ch == "-")
+        }
+    }
+}
+
 public struct YtDlpDiagnostic: Sendable, Equatable {
     public let errorCode: String
     public let message: String
