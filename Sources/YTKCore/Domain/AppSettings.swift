@@ -124,17 +124,20 @@ public struct AuthSettings: Codable, Sendable, Equatable {
 
     /// Return safe yt-dlp authentication arguments for the configured opt-in source.
     public func ytDlpArguments(appPaths: AppPaths = .live, targetURL: String? = nil) -> [String] {
+        guard mode != .none else { return [] }
+        if let targetURL {
+            guard let components = URLComponents(string: targetURL),
+                  components.scheme?.lowercased() == "https",
+                  NetscapeCookieFormatter.isYouTubeHost(components.host ?? "")
+            else {
+                // Never send cookies over cleartext HTTP or to non-YouTube domains.
+                return []
+            }
+        }
         switch mode {
         case .none:
             return []
         case .appSession:
-            if let targetURL,
-               let components = URLComponents(string: targetURL),
-               (components.scheme?.lowercased() != "https" || !NetscapeCookieFormatter.isYouTubeHost(components.host ?? ""))
-            {
-                // Never send YouTube session cookies over cleartext HTTP or to non-YouTube domains.
-                return []
-            }
             let path = appPaths.sessionCookiesFile.path
             guard FileManager.default.fileExists(atPath: path) else { return [] }
             return ["--cookies=\(path)"]

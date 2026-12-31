@@ -485,6 +485,13 @@ struct YtDlpEngineTests {
 
         let profiledAuth = AuthSettings(mode: .browser, browser: .firefox, browserProfile: "Personal")
         #expect(profiledAuth.ytDlpArguments() == ["--cookies-from-browser", "firefox:Personal"])
+        // Browser and file cookies are strictly scoped to HTTPS YouTube hosts when targetURL is provided.
+        #expect(profiledAuth.ytDlpArguments(targetURL: "https://www.youtube.com/watch?v=abc") == ["--cookies-from-browser", "firefox:Personal"])
+        #expect(profiledAuth.ytDlpArguments(targetURL: "http://www.youtube.com/watch?v=abc").isEmpty)
+        #expect(profiledAuth.ytDlpArguments(targetURL: "https://example.com/playlist").isEmpty)
+        let fileAuth = AuthSettings(mode: .file, cookieFilePath: "/tmp/cookies.txt")
+        #expect(fileAuth.ytDlpArguments(targetURL: "https://youtu.be/abc") == ["--cookies=/tmp/cookies.txt"])
+        #expect(fileAuth.ytDlpArguments(targetURL: "https://example.com/feed").isEmpty)
 
         let inspectArgs = YtDlpCommandBuilder.buildInspectArguments(
             url: "https://youtu.be/abc",
@@ -1112,5 +1119,550 @@ struct CoordinatorAndProcessTests {
         let outcome = await coordinator.archiveItem(item, settings: settings, replaceExisting: false) { _, _ in }
         #expect(outcome.status == .partial)
         #expect(outcome.errorCode == "authentication_required")
+    }
+}
+
+@Suite("Watchlist")
+struct WatchlistTests {
+    @Test("WatchlistURLNormalizer normalizes channels/playlists and rejects standalone YouTube videos")
+    func urlNormalization() {
+        #expect(
+            WatchlistURLNormalizer.normalize("https://www.youtube.com/@MKBHD")
+                == .success(NormalizedWatchlistTarget(
+                    url: "https://www.youtube.com/@MKBHD/videos",
+                    canonicalIdentity: "https://www.youtube.com/@mkbhd/videos",
+                    sourceKind: .channel
+                ))
+        )
+        #expect(
+            WatchlistURLNormalizer.normalize("https://m.youtube.com/@mkbhd/shorts?si=abc")
+                == .success(NormalizedWatchlistTarget(
+                    url: "https://www.youtube.com/@mkbhd/shorts",
+                    canonicalIdentity: "https://www.youtube.com/@mkbhd/shorts",
+                    sourceKind: .channel
+                ))
+        )
+        #expect(
+            WatchlistURLNormalizer.normalize("https://www.youtube.com/channel/UCBJycsmduvYEL83R_U4JriQ")
+                == .success(NormalizedWatchlistTarget(
+                    url: "https://www.youtube.com/channel/UCBJycsmduvYEL83R_U4JriQ/videos",
+                    canonicalIdentity: "https://www.youtube.com/channel/UCBJycsmduvYEL83R_U4JriQ/videos",
+                    sourceKind: .channel
+                ))
+        )
+        #expect(
+            WatchlistURLNormalizer.normalize("https://www.youtube.com/watch?v=abc123&list=PLxyz999&index=3")
+                == .success(NormalizedWatchlistTarget(
+                    url: "https://www.youtube.com/playlist?list=PLxyz999",
+                    canonicalIdentity: "https://www.youtube.com/playlist?list=PLxyz999",
+                    sourceKind: .playlist
+                ))
+        )
+        #expect(
+            WatchlistURLNormalizer.normalize("https://youtu.be/abc123?list=PLxyz999")
+                == .success(NormalizedWatchlistTarget(
+                    url: "https://www.youtube.com/playlist?list=PLxyz999",
+                    canonicalIdentity: "https://www.youtube.com/playlist?list=PLxyz999",
+                    sourceKind: .playlist
+                ))
+        )
+        #expect(WatchlistURLNormalizer.normalize("https://www.youtube.com/watch?v=abc123") == .failure(.singleVideoNotSupported))
+        #expect(WatchlistURLNormalizer.normalize("https://youtu.be/abc123") == .failure(.singleVideoNotSupported))
+        #expect(WatchlistURLNormalizer.normalize("https://www.youtube.com/shorts/abc123") == .failure(.singleVideoNotSupported))
+        #expect(WatchlistURLNormalizer.normalize("--flag-injection") == .failure(.invalidURL))
+
+        // Percent-encoded spaces and UTF-8 handles must remain valid percent-encoded HTTP(S) URLs.
+        if case .success(let spacedChannel) = WatchlistURLNormalizer.normalize("https://www.youtube.com/c/My%20Channel") {
+            #expect(URLParser.isValidHTTPURL(spacedChannel.url))
+            #expect(spacedChannel.url == "https://www.youtube.com/c/My%20Channel/videos")
+        } else {
+            Issue.record("Expected percent-encoded channel URL to normalize cleanly")
+        }
+        if case .success(let spacedPlaylist) = WatchlistURLNormalizer.normalize("https://www.youtube.com/playlist?list=PL%20123") {
+            #expect(URLParser.isValidHTTPURL(spacedPlaylist.url))
+            #expect(spacedPlaylist.url == "https://www.youtube.com/playlist?list=PL%20123")
+        } else {
+            Issue.record("Expected percent-encoded playlist URL to normalize cleanly")
+        }
+        if case .success(let unicodeHandle) = WatchlistURLNormalizer.normalize("https://www.youtube.com/@%E5%A4%A7%E5%98%BB%E5%93%88") {
+            #expect(URLParser.isValidHTTPURL(unicodeHandle.url))
+            #expect(unicodeHandle.sourceKind == .channel)
+            #expect(unicodeHandle.url.hasSuffix("/videos"))
+        } else {
+            Issue.record("Expected UTF-8 handle URL to normalize cleanly")
+        }
+    }
+
+    @Test("WatchlistEntry caps knownVideoIDs at 2000 keeping newest and deduplicating")
+    func watchlistKnownIDsCap() {
+        let initial = (1...WatchlistEntry.maxKnownVideoIDs).map { "https://www.youtube.com/watch?v=old\($0)" }
+        var entry = WatchlistEntry(url: "https://www.youtube.com/@demo/videos", knownVideoIDs: initial)
+        #expect(entry.knownVideoIDs.count == WatchlistEntry.maxKnownVideoIDs)
+
+        entry.recordKnownVideoIDs([
+            "https://www.youtube.com/watch?v=brandNew1",
+            "https://www.youtube.com/watch?v=brandNew1",
+            "https://www.youtube.com/watch?v=old1",
+        ])
+        #expect(entry.knownVideoIDs.count == WatchlistEntry.maxKnownVideoIDs)
+        #expect(entry.knownVideoIDs.first == "https://www.youtube.com/watch?v=brandNew1")
+        #expect(entry.knownVideoIDs.contains("https://www.youtube.com/watch?v=old1"))
+        #expect(!entry.knownVideoIDs.contains("https://www.youtube.com/watch?v=old\(WatchlistEntry.maxKnownVideoIDs)"))
+    }
+
+    @Test("YtDlpCommandBuilder builds safe bounded Watchlist fetch arguments")
+    func watchlistCommandArguments() {
+        let toolchain = ResolvedToolchain(
+            ytDlp: ResolvedBinary(url: URL(fileURLWithPath: "/app/yt-dlp"), source: .appBundle),
+            ffmpeg: nil,
+            ffprobe: nil,
+            quickJS: ResolvedBinary(url: URL(fileURLWithPath: "/app/qjs"), source: .appBundle)
+        )
+        let args = YtDlpCommandBuilder.buildWatchlistFetchArguments(
+            url: "https://www.youtube.com/@demo/videos",
+            maxItems: 50,
+            toolchain: toolchain
+        )
+        #expect(args.contains("--ignore-config"))
+        #expect(args.contains("--no-color"))
+        #expect(args.contains("--flat-playlist"))
+        #expect(args.contains("--dump-single-json"))
+        #expect(args.contains("--playlist-end"))
+        if let endIndex = args.firstIndex(of: "--playlist-end") {
+            #expect(args[endIndex + 1] == "50")
+        }
+        #expect(args.contains("--js-runtimes"))
+        #expect(args.suffix(2) == ["--", "https://www.youtube.com/@demo/videos"])
+    }
+
+    @Test("WatchlistFeedParser unwraps nested channel tabs, resolves bare IDs, and filters tombstones")
+    func feedParserDecoding() throws {
+        let stdout = """
+        WARNING: some benign yt-dlp warning with {braces}
+        {"_type":"playlist","title":"Demo Channel - Videos","channel":"Demo Channel","extractor":"youtube:tab","entries":[{"_type":"playlist","title":"Videos","entries":[{"id":"vid00000001","url":"vid00000001","title":"First Video","duration":120,"ie_key":"Youtube"},{"id":"vid00000002","url":"https://www.youtube.com/watch?v=vid00000002&list=PL123","title":"Second Video","duration":240},{"id":"vid00000003","url":"vid00000003","title":"[Private video]"},{"id":"vid00000004","url":"vid00000004","title":"[Deleted video]"},{"id":"vid00000001","url":"https://youtu.be/vid00000001","title":"Duplicate First"}]}]}
+        """
+        let feed = try WatchlistFeedParser.decodeFeed(
+            from: stdout,
+            fallbackURL: "https://www.youtube.com/@demo/videos"
+        )
+        #expect(feed.title == "Demo Channel - Videos")
+        #expect(feed.channel == "Demo Channel")
+        #expect(feed.sourceKind == .channel)
+        #expect(feed.videos.count == 2)
+        #expect(feed.videos[0].url == "https://www.youtube.com/watch?v=vid00000001")
+        #expect(feed.videos[0].channel == "Demo Channel")
+        #expect(feed.videos[1].url == "https://www.youtube.com/watch?v=vid00000002")
+    }
+
+    @Test("WatchlistStore persists entries atomically and recovers corrupt files")
+    func watchlistStorePersistence() throws {
+        let root = try makeTempDir("watchlist-store")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let fileURL = root.appendingPathComponent("watchlist.json")
+        let store = WatchlistStore(fileURL: fileURL)
+
+        let entry = WatchlistEntry(
+            url: "https://www.youtube.com/@demo/videos",
+            title: "Demo Channel",
+            channel: "Demo Channel",
+            sourceKind: .channel,
+            selection: VariantSelection(includeAudio: true, videoQualities: [.p1080]),
+            latestLimit: 5,
+            knownVideoIDs: ["https://www.youtube.com/watch?v=vid00000001"]
+        )
+        try store.save([entry])
+        let loaded = store.load()
+        #expect(loaded.count == 1)
+        #expect(loaded[0].title == "Demo Channel")
+        #expect(loaded[0].latestLimit == 5)
+        #expect(loaded[0].selection == VariantSelection(includeAudio: true, videoQualities: [.p1080]))
+        #expect(loaded[0].knownVideoIDs == ["https://www.youtube.com/watch?v=vid00000001"])
+
+        // Corrupt JSON is backed up and yields an empty list cleanly.
+        try Data("{corrupt json".utf8).write(to: fileURL)
+        #expect(store.load().isEmpty)
+        let files = try FileManager.default.contentsOfDirectory(atPath: root.path)
+        #expect(files.contains(where: { $0.hasPrefix("watchlist.json.corrupt-") }))
+    }
+
+    @Test("WatchlistService caps new items to latestLimit and deduplicates known, queued, and preset-matched history")
+    func watchlistIncrementalCheck() async throws {
+        let root = try makeTempDir("watchlist-check")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let appPaths = AppPaths(appSupportDirectory: root.appendingPathComponent("AppSupport"))
+        let bundleRes = root.appendingPathComponent("BundleRes")
+        try makeFakeExecutable(at: bundleRes.appendingPathComponent("bin/yt-dlp"))
+
+        let historyStore = HistoryStore(fileURL: appPaths.historyFile)
+        // vid00000002 is archived for 1080p (matches entry selection -> skip).
+        // vid00000003 is archived only for MP3 (does NOT satisfy 1080p -> must still enqueue).
+        try historyStore.append([
+            HistoryRecord(
+                itemID: UUID(),
+                url: "https://www.youtube.com/watch?v=vid00000002",
+                title: "Archived 1080p",
+                channel: "Demo",
+                mode: .video,
+                preset: .video1080p,
+                status: .succeeded,
+                outputPaths: ["/tmp/a.mp4"]
+            ),
+            HistoryRecord(
+                itemID: UUID(),
+                url: "https://www.youtube.com/watch?v=vid00000003",
+                title: "Archived MP3 Only",
+                channel: "Demo",
+                mode: .audio,
+                preset: .audioMP3,
+                status: .succeeded,
+                outputPaths: ["/tmp/b.mp3"]
+            ),
+        ])
+
+        let feedJSON = """
+        {"_type":"playlist","title":"Demo Videos","channel":"Demo","entries":[
+          {"id":"vid00000001","url":"vid00000001","title":"Known Already"},
+          {"id":"vid00000002","url":"vid00000002","title":"Archived 1080p"},
+          {"id":"vid00000003","url":"vid00000003","title":"Archived MP3 Only"},
+          {"id":"vid00000004","url":"vid00000004","title":"In Queue Already"},
+          {"id":"vid00000005","url":"vid00000005","title":"New 1"},
+          {"id":"vid00000006","url":"vid00000006","title":"New 2"},
+          {"id":"vid00000007","url":"vid00000007","title":"New 3"},
+          {"id":"vid00000008","url":"vid00000008","title":"New 4"},
+          {"id":"vid00000009","url":"vid00000009","title":"New 5 (over cap)"}
+        ]}
+        """
+        let fakeRunner = FakeProcessRunner { _, _ in
+            ProcessExecutionResult(exitCode: 0, stdout: feedJSON, stderr: "")
+        }
+        let resolver = BinaryResolver(
+            appPaths: appPaths,
+            bundleResourceURL: bundleRes,
+            vendorBinDirectory: root.appendingPathComponent("none"),
+            allowSystemFallback: false
+        )
+        let service = WatchlistService(
+            appPaths: appPaths,
+            binaryResolver: resolver,
+            processRunner: fakeRunner,
+            historyStore: historyStore
+        )
+
+        let entry = WatchlistEntry(
+            url: "https://www.youtube.com/@demo/videos",
+            selection: VariantSelection(includeAudio: false, videoQualities: [.p1080]),
+            latestLimit: 5,
+            knownVideoIDs: ["https://www.youtube.com/watch?v=vid00000001"]
+        )
+        let activeQueue: Set<String> = ["https://www.youtube.com/watch?v=vid00000004"]
+
+        let result = await service.checkForUpdates(
+            entry: entry,
+            settings: AppSettings(),
+            activeQueueIdentities: activeQueue
+        )
+
+        #expect(result.ok)
+        #expect(result.newQueueItems.count == 5)
+        #expect(result.newQueueItems.map(\.url) == [
+            "https://www.youtube.com/watch?v=vid00000003",
+            "https://www.youtube.com/watch?v=vid00000005",
+            "https://www.youtube.com/watch?v=vid00000006",
+            "https://www.youtube.com/watch?v=vid00000007",
+            "https://www.youtube.com/watch?v=vid00000008",
+        ])
+        #expect(result.newQueueItems.allSatisfy { $0.status == .queued && $0.metadata?.isPlaylist == false })
+        #expect(result.updatedEntry.title == "Demo Videos")
+        #expect(result.updatedEntry.lastSyncSummary?.newCount == 5)
+        #expect(result.updatedEntry.lastSyncSummary?.skippedCount == 3)
+        #expect(result.updatedEntry.lastSyncSummary?.cappedRemainingCount == 1)
+        // Enqueueing must NOT add to knownVideoIDs so undownloaded items removed from Queue can still be re-queued.
+        #expect(result.updatedEntry.knownVideoIDs == ["https://www.youtube.com/watch?v=vid00000001"])
+
+        // While the first 5 remain in activeQueueIdentities, the next check picks up the 1 remaining capped video.
+        let activeAfterFirst = activeQueue.union(result.newQueueItems.map { URLParser.canonicalIdentity(for: $0.url) })
+        let second = await service.checkForUpdates(
+            entry: result.updatedEntry,
+            settings: AppSettings(),
+            activeQueueIdentities: activeAfterFirst
+        )
+        #expect(second.ok)
+        #expect(second.newQueueItems.map(\.url) == ["https://www.youtube.com/watch?v=vid00000009"])
+
+        // If an undownloaded item is removed from Queue before downloading, checking again surfaces it cleanly.
+        let afterRemovingFromQueue = activeAfterFirst.subtracting(["https://www.youtube.com/watch?v=vid00000005"])
+        let third = await service.checkForUpdates(
+            entry: second.updatedEntry,
+            settings: AppSettings(),
+            activeQueueIdentities: afterRemovingFromQueue
+        )
+        #expect(third.ok)
+        #expect(third.newQueueItems.map(\.url) == [
+            "https://www.youtube.com/watch?v=vid00000005",
+            "https://www.youtube.com/watch?v=vid00000009",
+        ])
+    }
+
+    @Test("WatchlistService markExistingAsArchived baselines existing videos so only future uploads enqueue")
+    func watchlistMarkBaselineThenIncremental() async throws {
+        let root = try makeTempDir("watchlist-baseline")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let appPaths = AppPaths(appSupportDirectory: root.appendingPathComponent("AppSupport"))
+        let bundleRes = root.appendingPathComponent("BundleRes")
+        try makeFakeExecutable(at: bundleRes.appendingPathComponent("bin/yt-dlp"))
+
+        final class FeedSwitch: @unchecked Sendable {
+            var includeNewUpload = false
+        }
+        let feedSwitch = FeedSwitch()
+
+        let fakeRunner = FakeProcessRunner { _, _ in
+            let entriesJSON: String
+            if feedSwitch.includeNewUpload {
+                entriesJSON = """
+                [{"id":"newUpload01","url":"newUpload01","title":"Brand New Episode"},
+                 {"id":"oldVideo001","url":"oldVideo001","title":"Old 1"},
+                 {"id":"oldVideo002","url":"oldVideo002","title":"Old 2"}]
+                """
+            } else {
+                entriesJSON = """
+                [{"id":"oldVideo001","url":"oldVideo001","title":"Old 1"},
+                 {"id":"oldVideo002","url":"oldVideo002","title":"Old 2"}]
+                """
+            }
+            let stdout = #"{"_type":"playlist","title":"Creator Videos","channel":"Creator","entries":"# + entriesJSON + "}"
+            return ProcessExecutionResult(exitCode: 0, stdout: stdout, stderr: "")
+        }
+
+        let resolver = BinaryResolver(
+            appPaths: appPaths,
+            bundleResourceURL: bundleRes,
+            vendorBinDirectory: root.appendingPathComponent("none"),
+            allowSystemFallback: false
+        )
+        let service = WatchlistService(
+            appPaths: appPaths,
+            binaryResolver: resolver,
+            processRunner: fakeRunner
+        )
+
+        let entry = WatchlistEntry(url: "https://www.youtube.com/@creator/videos")
+        let baseline = await service.markExistingAsArchived(entry: entry, settings: AppSettings())
+        #expect(baseline.ok)
+        #expect(baseline.newQueueItems.isEmpty)
+        #expect(baseline.updatedEntry.knownVideoIDs.count == 2)
+        #expect(baseline.updatedEntry.lastSyncSummary?.action == .markedBaseline)
+
+        // Immediate check with no new uploads yields 0 items.
+        let noopCheck = await service.checkForUpdates(entry: baseline.updatedEntry, settings: AppSettings())
+        #expect(noopCheck.ok)
+        #expect(noopCheck.newQueueItems.isEmpty)
+
+        // After a new upload appears at the top, only that upload is enqueued.
+        feedSwitch.includeNewUpload = true
+        let incremental = await service.checkForUpdates(entry: noopCheck.updatedEntry, settings: AppSettings())
+        #expect(incremental.ok)
+        #expect(incremental.newQueueItems.count == 1)
+        #expect(incremental.newQueueItems[0].url == "https://www.youtube.com/watch?v=newUpload01")
+        #expect(incremental.newQueueItems[0].metadata?.title == "Brand New Episode")
+    }
+
+    @Test("WatchlistService refreshMetadata uses playlist-end 1 and checkForUpdates reports cancel/timeout/auth errors")
+    func watchlistRefreshAndErrorPaths() async throws {
+        let root = try makeTempDir("watchlist-errors")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let appPaths = AppPaths(appSupportDirectory: root.appendingPathComponent("AppSupport"))
+        let bundleRes = root.appendingPathComponent("BundleRes")
+        try makeFakeExecutable(at: bundleRes.appendingPathComponent("bin/yt-dlp"))
+
+        final class ModeBox: @unchecked Sendable {
+            var mode: String = "metadata"
+        }
+        let box = ModeBox()
+
+        let fakeRunner = FakeProcessRunner { _, _ in
+            switch box.mode {
+            case "metadata":
+                let stdout = #"{"_type":"playlist","title":"Fresh Title","channel":"Fresh Channel","entries":[{"id":"one11111111","url":"one11111111","title":"Latest"}]}"#
+                return ProcessExecutionResult(exitCode: 0, stdout: stdout, stderr: "")
+            case "cancel":
+                return ProcessExecutionResult(exitCode: -1, stdout: "", stderr: "", wasCancelled: true)
+            case "timeout":
+                return ProcessExecutionResult(exitCode: -1, stdout: "", stderr: "", didTimeOut: true)
+            default:
+                return ProcessExecutionResult(exitCode: 1, stdout: "", stderr: "ERROR: Sign in to confirm you're not a bot.")
+            }
+        }
+
+        let resolver = BinaryResolver(
+            appPaths: appPaths,
+            bundleResourceURL: bundleRes,
+            vendorBinDirectory: root.appendingPathComponent("none"),
+            allowSystemFallback: false
+        )
+        let service = WatchlistService(appPaths: appPaths, binaryResolver: resolver, processRunner: fakeRunner)
+
+        let entry = WatchlistEntry(url: "https://www.youtube.com/@fresh/videos")
+        let refreshed = await service.refreshMetadata(for: entry, settings: AppSettings())
+        #expect(refreshed.title == "Fresh Title")
+        #expect(refreshed.channel == "Fresh Channel")
+        #expect(refreshed.knownVideoIDs.isEmpty)
+        #expect(refreshed.lastCheckedAt == nil)
+        let firstReq = await fakeRunner.requests().first
+        if let endIdx = firstReq?.arguments.firstIndex(of: "--playlist-end") {
+            #expect(firstReq?.arguments[endIdx + 1] == "1")
+        } else {
+            Issue.record("Expected --playlist-end 1 on refreshMetadata")
+        }
+
+        box.mode = "cancel"
+        let cancelled = await service.checkForUpdates(entry: refreshed, settings: AppSettings())
+        #expect(!cancelled.ok)
+        #expect(cancelled.errorCode == "cancelled")
+
+        box.mode = "timeout"
+        let timedOut = await service.checkForUpdates(entry: refreshed, settings: AppSettings())
+        #expect(!timedOut.ok)
+        #expect(timedOut.errorCode == "timeout")
+
+        box.mode = "auth"
+        let authFailed = await service.checkForUpdates(entry: refreshed, settings: AppSettings())
+        #expect(!authFailed.ok)
+        #expect(authFailed.errorCode == "authentication_required")
+        #expect(authFailed.updatedEntry.lastSyncSummary?.errorCode == "authentication_required")
+    }
+}
+
+@Suite("YouTube Search")
+struct YouTubeSearchTests {
+    @Test("YtDlpCommandBuilder builds sanitized ytsearch arguments without user cookies")
+    func searchCommandArguments() {
+        let toolchain = ResolvedToolchain(
+            ytDlp: ResolvedBinary(url: URL(fileURLWithPath: "/app/yt-dlp"), source: .appBundle),
+            ffmpeg: nil,
+            ffprobe: nil,
+            quickJS: ResolvedBinary(url: URL(fileURLWithPath: "/app/qjs"), source: .appBundle)
+        )
+        let args = YtDlpCommandBuilder.buildYouTubeSearchArguments(
+            query: "  --exec  lofi\nbeats  ",
+            limit: 99,
+            toolchain: toolchain
+        )
+        #expect(args.contains("--ignore-config"))
+        #expect(args.contains("--no-color"))
+        #expect(args.contains("--flat-playlist"))
+        #expect(args.contains("--dump-single-json"))
+        #expect(args.contains("--js-runtimes"))
+        #expect(!args.contains(where: { $0.hasPrefix("--cookies") }))
+        #expect(args.suffix(2) == ["--", "ytsearch25:--exec lofi beats"])
+    }
+
+    @Test("YouTubeSearchParser decodes real ytsearch JSON, filters playlists/channels/tombstones, and normalizes channels")
+    func searchParserDecoding() throws {
+        let stdout = """
+        WARNING: benign warning with {braces}
+        {"id":"Me at the zoo","title":"Me at the zoo","_type":"playlist","entries":[{"_type":"url","ie_key":"Youtube","id":"jNQXAC9IVRw","url":"https://www.youtube.com/watch?v=jNQXAC9IVRw","title":"Me at the zoo","duration":19,"channel_id":"UC4QobU6STFB0P71PMvOGN5A","channel":"jawed","channel_url":"https://www.youtube.com/channel/UC4QobU6STFB0P71PMvOGN5A","uploader":"jawed","uploader_url":"https://www.youtube.com/@jawed","thumbnails":[{"url":"https://i.ytimg.com/vi/jNQXAC9IVRw/hqdefault.jpg"}],"view_count":453256676,"live_status":null},{"id":"live0000001","url":"live0000001","title":"Live Stream","channel":"Radio","channel_id":"UCRadio123456","live_status":"is_live"},{"_type":"playlist","id":"PLskip123","url":"https://www.youtube.com/playlist?list=PLskip123","title":"A Playlist"},{"_type":"url","ie_key":"YoutubeTab","id":"UCskip123","url":"https://www.youtube.com/@somechannel","title":"A Channel Tab"},{"_type":"url","id":"badchan","url":"https://www.youtube.com/@anotherchannel","title":"Channel URL"},{"id":"del00000001","url":"del00000001","title":"[Deleted video]"}]}
+        """
+        let response = try YouTubeSearchParser.decodeResults(from: stdout, query: "Me at the zoo")
+        #expect(response.query == "Me at the zoo")
+        #expect(response.results.count == 2)
+
+        let first = response.results[0]
+        #expect(first.id == "jNQXAC9IVRw")
+        #expect(first.url == "https://www.youtube.com/watch?v=jNQXAC9IVRw")
+        #expect(first.channel == "jawed")
+        #expect(first.channelURL == "https://www.youtube.com/@jawed/videos")
+        #expect(first.channelCanonicalIdentity == "https://www.youtube.com/@jawed/videos")
+        #expect(first.durationSeconds == 19)
+        #expect(first.viewCount == 453_256_676)
+        #expect(first.isLive == false)
+
+        let queueItem = first.toQueueItem(selection: VariantSelection(includeAudio: true, videoQualities: [.p1080]))
+        #expect(queueItem.status == .queued)
+        #expect(queueItem.metadata?.title == "Me at the zoo")
+        #expect(queueItem.metadata?.channel == "jawed")
+        #expect(queueItem.metadata?.isPlaylist == false)
+
+        let second = response.results[1]
+        #expect(second.channelURL == "https://www.youtube.com/channel/UCRadio123456/videos")
+        #expect(second.isLive == true)
+    }
+
+    @Test("YouTubeSearchService executes yt-dlp search, rejects empty query, and classifies auth errors")
+    func searchServiceExecution() async throws {
+        let root = try makeTempDir("yt-search-service")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let appPaths = AppPaths(appSupportDirectory: root.appendingPathComponent("AppSupport"))
+        let bundleRes = root.appendingPathComponent("BundleRes")
+        try makeFakeExecutable(at: bundleRes.appendingPathComponent("bin/yt-dlp"))
+
+        let fakeRunner = FakeProcessRunner { request, _ in
+            let queryArg = request.arguments.last ?? ""
+            if queryArg.contains("authfail") {
+                return ProcessExecutionResult(
+                    exitCode: 1,
+                    stdout: "",
+                    stderr: "ERROR: Sign in to confirm you're not a bot."
+                )
+            }
+            if queryArg.contains("cancelfail") {
+                return ProcessExecutionResult(exitCode: -1, stdout: "", stderr: "", wasCancelled: true)
+            }
+            if queryArg.contains("timeoutfail") {
+                return ProcessExecutionResult(exitCode: -1, stdout: "", stderr: "", didTimeOut: true)
+            }
+            let stdout = #"{"_type":"playlist","entries":[{"id":"abc12345678","url":"https://www.youtube.com/watch?v=abc12345678","title":"Swift Concurrency","channel":"Apple","uploader_url":"https://www.youtube.com/@Apple","duration":600}]}"#
+            return ProcessExecutionResult(exitCode: 0, stdout: stdout, stderr: "")
+        }
+
+        let resolver = BinaryResolver(
+            appPaths: appPaths,
+            bundleResourceURL: bundleRes,
+            vendorBinDirectory: root.appendingPathComponent("none"),
+            allowSystemFallback: false
+        )
+        let service = YouTubeSearchService(
+            appPaths: appPaths,
+            binaryResolver: resolver,
+            processRunner: fakeRunner
+        )
+
+        do {
+            _ = try await service.search(query: "   \n ", settings: AppSettings())
+            Issue.record("Expected emptyQuery error")
+        } catch let error as YouTubeSearchError {
+            #expect(error == .emptyQuery)
+        }
+
+        let response = try await service.search(query: "Swift Concurrency", limit: 10, settings: AppSettings())
+        #expect(response.results.count == 1)
+        #expect(response.results[0].title == "Swift Concurrency")
+        #expect(response.results[0].channelURL == "https://www.youtube.com/@Apple/videos")
+
+        do {
+            _ = try await service.search(query: "authfail", settings: AppSettings())
+            Issue.record("Expected auth failure")
+        } catch let error as YouTubeSearchError {
+            #expect(error.errorCode == "authentication_required")
+        }
+
+        do {
+            _ = try await service.search(query: "cancelfail", settings: AppSettings())
+            Issue.record("Expected cancelled error")
+        } catch let error as YouTubeSearchError {
+            #expect(error == .cancelled)
+        }
+
+        do {
+            _ = try await service.search(query: "timeoutfail", settings: AppSettings())
+            Issue.record("Expected timeout error")
+        } catch let error as YouTubeSearchError {
+            #expect(error.errorCode == "timeout")
+        }
     }
 }

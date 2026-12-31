@@ -13,8 +13,7 @@
 **方式一：Homebrew（方便日後一鍵升級）**
 
 ```bash
-brew install --cask shin13/tap/ytk
-xattr -dr com.apple.quarantine /Applications/YTK.app   # 首次開啟前解除隔離（ad-hoc 簽章）
+brew install --cask --no-quarantine shin13/tap/ytk
 # 日後升級：
 brew update && brew upgrade --cask ytk
 ```
@@ -29,7 +28,7 @@ brew update && brew upgrade --cask ytk
 xattr -dr com.apple.quarantine /Applications/YTK.app
 ```
 
-*或先雙擊開啟一次，再至「**系統設定 → 隱私權與安全性 → 強制打開**」。*
+*或先雙擊開啟一次，再至「**系統設定 → 隱私權與安全性 → 仍要打開**」。*
 
 設定、佇列、歷史紀錄與 YouTube 登入工作階段皆存於 `~/Library/Application Support/YTK/`，更新時會自動完整保留。
 
@@ -37,6 +36,8 @@ xattr -dr com.apple.quarantine /Applications/YTK.app
 
 - **開箱即用**：`YTK.app` 內建 `yt-dlp`、`QuickJS-NG` 與 `ffmpeg`/`ffprobe`，不需安裝 Homebrew 或 Python。
 - **單項多格式勾選**：每條連結可自由複選 `720p`、`1080p`、`MP3`，直式 Shorts 亦能維持完整解析度。
+- **內建 YouTube 搜尋**：免 API Key 直接在 App 內搜尋 YouTube，一鍵加入下載佇列或追蹤創作者頻道。
+- **頻道／播放清單追蹤清單（Watchlist）**：集中管理常看頻道與播放清單，手動檢查更新並增量加入新影片（預設每次最多 `5` 支），支援「標記舊片已歸檔」，不做背景輪詢。
 - **即開即播的輸出格式**：影片輸出 QuickTime 相容 `.mp4`（支援自動字幕補抓、內嵌或保留 `.srt`，以及選配 `.description`/`.info.json`/`.jpg` 封面封存），音訊輸出 `.mp3`（可選 `VBR` / `320k`–`128k` 與封面），檔名自動標註 `[1080p]` / `[VBR]` 避免覆蓋。
 - **內建 YouTube 登入（選用）**：隔離 WebView 登入（`設定 → 驗證`），免開鑰匙圈或完全磁碟取用權限，並支援帳號保護降速模式。
 - **內建更新檢查**：於 `設定 → 更新` 檢查新版 `YTK.app`，並支援一鍵 SHA-256 驗證更新或還原 `yt-dlp`。

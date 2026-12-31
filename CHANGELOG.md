@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-31
+
+### Added
+- **In-app YouTube Search** (`Search` sidebar tab): search YouTube locally via bundled `yt-dlp` (`ytsearchN:`) with zero API keys, displaying thumbnails, durations, and view counts with one-click **Add to Queue** and **Follow Channel in Watchlist** actions.
+- **Watchlist incremental sync** (`Watchlist` sidebar tab): track YouTube channels (`@handle`, `@handle/shorts`, `/channel/...`) and playlists in `~/Library/Application Support/YTK/watchlist.json`, with per-source format selection (`720p` / `1080p` / `MP3`), configurable latest-N cap (default `5`, range `1–50`), one-click **Mark Existing Archived** baseline snapshots, and manual single/batch **Check for Updates** without background polling.
+- Smart drag-and-drop routing in the main window (drops add to Watchlist when on the Watchlist tab, or Queue otherwise) and per-preset deduplication against tracked baseline IDs, active queue items, and archived history records.
+
 ## [1.2.0] - 2026-12-28
 
 ### Added
@@ -45,7 +52,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Initial public release of `yt-archive-kit` (pre-native macOS redesign).
 
-[Unreleased]: https://github.com/shin13/yt-archive-kit/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/shin13/yt-archive-kit/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/shin13/yt-archive-kit/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/shin13/yt-archive-kit/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/shin13/yt-archive-kit/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/shin13/yt-archive-kit/compare/v0.1.0...v1.0.0

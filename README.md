@@ -13,8 +13,7 @@ Native macOS app for archiving YouTube videos, Shorts, playlists, and MP3 audio 
 **Option A — Homebrew (recommended for easy upgrades):**
 
 ```bash
-brew install --cask shin13/tap/ytk
-xattr -dr com.apple.quarantine /Applications/YTK.app   # first launch (ad-hoc signed)
+brew install --cask --no-quarantine shin13/tap/ytk
 # Upgrade later:
 brew update && brew upgrade --cask ytk
 ```
@@ -37,6 +36,8 @@ Settings, queue, history, and your YouTube login session are stored in `~/Librar
 
 - **Self-contained**: Bundles `yt-dlp`, `QuickJS-NG`, and `ffmpeg`/`ffprobe` inside `YTK.app` — no Homebrew or Python needed.
 - **Multi-format per item**: Toggle any mix of `720p`, `1080p`, and `MP3` per link, including vertical 9:16 Shorts.
+- **In-app YouTube Search**: Search YouTube directly inside YTK (no API key needed) and add videos to Queue or follow channels in one click.
+- **Channel & playlist Watchlist**: Track favorite YouTube channels and playlists with manual incremental update checks (default cap: latest `5` videos) and one-click **Mark Existing Archived** baselines — no background polling.
 - **Clean, QuickTime-ready files**: H.264/AAC `.mp4` with subtitle options (embed, keep `.srt`, auto-caption fallback), optional archival metadata sidecars (`.description`, `.info.json`, thumbnail), and `.mp3` (`VBR` / `320k`–`128k`) with cover art and `[1080p]` / `[VBR]` filename tags.
 - **Opt-in YouTube Login**: Isolated in-app sign-in (`Settings → Auth`) with no Keychain or Full Disk Access prompts, plus optional gentle pacing.
 - **Built-in update checks**: Check for new `YTK.app` releases and install one-click SHA-256 verified `yt-dlp` updates with rollback (`Settings → Updates`).
